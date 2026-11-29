@@ -6,6 +6,8 @@ import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+import java.util.List;
+
 /**
  * Web 全局配置：后台前端跨域 + 本地媒体文件静态映射。
  */
@@ -16,15 +18,19 @@ public class WebConfig implements WebMvcConfigurer {
     private String storageDir;
 
     /**
-     * 后台 Vue 前端开发服务器跨域（10.2）。
-     * 开发期用 allowedOriginPatterns("*")，便于同一局域网用 IP 或手机访问 Vite 服务调试
-     * （固定写死 localhost 时，用局域网 IP 打开会因预检 403 报“网络连接失败”）。
-     * 上线前务必改为具体域名，避免任意站点携带凭证访问后台接口。
+     * CORS 白名单（P2 上线整改）：从配置读取，默认只放开本机开发地址，
+     * 不再 allowedOriginPatterns("*") 放任任意站点携带凭证调后台接口。
+     * 局域网 IP 调试或生产部署时通过配置覆盖：application.yml 的
+     * app.cors.allowed-origin-patterns，或环境变量 APP_CORS_ALLOWED_ORIGIN_PATTERNS
+     * （逗号分隔，如 https://admin.example.com,http://192.168.1.8:5173）。
      */
+    @Value("${app.cors.allowed-origin-patterns:http://localhost:*,http://127.0.0.1:*}")
+    private List<String> corsAllowedOriginPatterns;
+
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/**")
-                .allowedOriginPatterns("*")
+                .allowedOriginPatterns(corsAllowedOriginPatterns.toArray(new String[0]))
                 .allowedMethods("*")
                 .allowedHeaders("*")
                 .allowCredentials(true);

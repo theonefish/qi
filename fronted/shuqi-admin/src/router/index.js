@@ -34,6 +34,7 @@ const routes = [
       { path: 'products/new', component: () => import('../views/ProductEdit.vue'), meta: { title: '新增商品' } },
       { path: 'products/:id/edit', component: () => import('../views/ProductEdit.vue'), meta: { title: '商品编辑' } },
       { path: 'media', component: () => import('../views/MediaLibrary.vue'), meta: { title: '媒体资源' } },
+      { path: 'page-configs', component: () => import('../views/PageConfig.vue'), meta: { title: '页面配置' } },
       { path: 'feedbacks', component: () => import('../views/FeedbackList.vue'), meta: { title: '意见反馈' } },
       {
         path: 'users',

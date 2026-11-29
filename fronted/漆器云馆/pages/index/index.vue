@@ -112,12 +112,41 @@
 	const progressPercent = ref(0);
 	const chapters = ref([]);
 	const slideIndex = ref(0);
+	// 页面配置（ADM-12/13/14）：后台「页面配置」发布后覆盖品牌语与轮播；未发布时走下方静态默认
+	const pageConf = ref(null);
 
 	/**
-	 * 轮播内容：首发品牌主视觉，其后最多 3 个有封面的章节。
-	 * 与参考图一致，用海报 + 圆点承载「当前主推内容」。
+	 * 轮播内容：配置优先（后台发布的 slides，跳过无封面的项），否则回落静态规则——
+	 * 首发品牌主视觉，其后最多 3 个有封面的章节。
 	 */
 	const slides = computed(() => {
+		const conf = pageConf.value;
+		if (conf) {
+			// 品牌位：配置覆盖标题文案，封面仍用内置主视觉
+			const b = conf.brand || {};
+			const brandSlide = {
+				id: 'brand',
+				brand: true,
+				cover: '/static/hero/home.jpg',
+				eyebrow: b.eyebrow || 'SHU QI YUN GUAN · DIGITAL EXHIBITION',
+				title: b.title || '蜀 漆 云 馆',
+				sub: b.sub || '从历史、工艺、器物与传承人四个角度，认识成都漆艺'
+			};
+			const configured = (conf.slides || [])
+				.filter((s) => s && s.cover)
+				.map((s, i) => ({
+					id: 'config-' + i,
+					chapterId: s.chapterId || null,
+					cover: full(s.cover),
+					eyebrow: s.eyebrow || '',
+					title: s.title || '',
+					sub: s.sub || ''
+				}));
+			if (configured.length) {
+				return [brandSlide].concat(configured);
+			}
+		}
+		// ---------- 静态默认兜底（无配置时） ----------
 		const list = [{
 			id: 'brand',
 			brand: true,
@@ -151,6 +180,10 @@
 			progressPercent.value = s.progressPercent;
 		} catch (e) { /* 进度数据加载失败不阻塞展示 */ }
 		try {
+			// 页面配置：后台已发布则覆盖品牌语与轮播；未发布/失败静默走静态默认
+			pageConf.value = await api.pageConfig('index');
+		} catch (e) { /* 配置读取失败不阻塞展示 */ }
+		try {
 			// 轮播用章节封面：失败时只保留品牌主视觉，不影响首页其他入口
 			chapters.value = (await api.chapters()) || [];
 		} catch (e) { /* 章节列表加载失败仅影响轮播 */ }
@@ -160,9 +193,9 @@
 		slideIndex.value = e.detail.current;
 	}
 
-	/** 轮播点击：品牌位去云展馆，章节位直接进入对应章节 */
+	/** 轮播点击：品牌位与未绑定章节的配置位去云展馆，章节位直接进入对应章节 */
 	function openSlide(s) {
-		if (s.brand) {
+		if (s.brand || !s.chapterId) {
 			uni.switchTab({ url: '/pages/exhibition/exhibition' });
 		} else {
 			goPage('/pages/chapter/chapter?id=' + s.chapterId);

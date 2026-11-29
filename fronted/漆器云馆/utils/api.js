@@ -1,5 +1,13 @@
 // 后端接口封装：统一 BASE_URL、Result 解包、/files 文件地址补全
 // 接口清单见后端工程 qi/docs/API.md
+
+// ============================================================
+// ★ 后端地址（上线前三件事之一）：全项目只有这一处需要改 ★
+// - 本地开发 / 演示：保持下方 localhost 不动（微信开发者工具可直接联调）
+// - 正式发布：改为已备案的 https 域名（如 https://api.example.com），
+//   并在微信公众平台「开发管理 → 服务器域名」把该域名加入 request 与 uploadFile 合法域名
+// - 注意：微信正式环境要求 https，http 域名无法通过校验
+// ============================================================
 export const BASE_URL = 'http://localhost:8080';
 
 /** 相对文件地址（/files/...）转完整地址 */
@@ -80,6 +88,8 @@ export const api = {
 	products: (params) => request('/app/products' + qs(params), { silent: true }),
 	product: (id) => request('/app/products/' + id, { silent: true }),
 	productCategories: () => request('/app/products/categories', { silent: true }),
+	// 页面配置（ADM-12/13/14）：仅返回已发布配置；从未发布返回 null，页面走静态默认兜底
+	pageConfig: (pageCode) => request('/app/page-configs/' + pageCode, { silent: true }),
 	// 意见反馈（FR-12 补充：提交 / 我的反馈与回复）
 	submitFeedback: (data) => request('/app/feedback', { method: 'POST', data }),
 	myFeedbacks: (anonymousId) => request('/app/feedback' + qs({ anonymousId })),

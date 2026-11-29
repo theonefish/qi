@@ -289,12 +289,32 @@ Chapter 字段：`id, title, subtitle, coverUrl, summary, chapterType, sortOrder
 | GET | /admin/stats/overview | `{ publishedChapters, publishedArtifacts, draftArtifacts, publishedCrafts, publishedInheritors, visitorCount, todayEventCount }`（数据总览卡片） |
 | GET | /admin/stats/chapters | List：`{ chapterId, title, enterCount, viewNodeCount, completeCount, backMainCount }` |
 | GET | /admin/stats/relations | List：`{ chapterId, targetType, targetId, count }`（关联跳转 Top 50，按来源章节与目标内容统计） |
+| GET | /admin/stats/branches | List：`{ chapterId, chapterTitle, nodeId, nodeTitle, choiceId, label, count }`（分支决策统计，choose_branch 聚合） |
 
-## 10. 规划中、尚未实现的接口（前端暂勿调用）
+## 10. 页面配置（page_config，ADM-12/13/14）
 
-| 模块 | 计划接口 | 对应需求 |
+> 2026-11-29 落地（原「规划中」清单仅剩此一项，现已实现）。后台「页面配置」页维护首页品牌语/轮播与云展馆舞台标题；
+> 发布后小程序按「接口配置优先、静态默认兜底」渲染。页面级发布与内容发布共用 publish_record
+> （recordType=page、page_code=页面编码），版本按页面独立递增（7.15.7）；回滚 = 目标版本快照写回草稿并作为新版本发布。
+> 字段白名单（7.13）：index = `brand{eyebrow,title,sub}` + `slides[{eyebrow,title,sub,cover,chapterId}]`（≤6，cover 需 /files/ 或 http(s)）；
+> exhibition = `banner{eyebrow,title,sub}`；未知字段直接拒绝。
+
+### 10.1 管理端（/admin/page-configs，需登录）
+
+| 方法 | 路径 | 请求 | 响应 data |
+| --- | --- | --- | --- |
+| GET | /admin/page-configs | - | List：`{ pageCode, pageName, draftConfig, onlineConfig, onlineVersion, hasDraft }`（已知页面全部返回，未初始化给空草稿占位） |
+| GET | /admin/page-configs/{pageCode} | - | 同上单条 |
+| PUT | /admin/page-configs/{pageCode}/draft | body 页面配置 JSON（按白名单校验） | -（整体替换草稿） |
+| POST | /admin/page-configs/{pageCode}/publish | body `{ "modifySummary": "..." }` | PublishRecord（recordType=page；草稿为空/校验失败拒绝） |
+| GET | /admin/page-configs/{pageCode}/publish-records | - | List\<PublishRecord\>（该页面版本历史，snapshot 为发布时的线上配置） |
+| POST | /admin/page-configs/{pageCode}/rollback | body `{ "targetVersion": 2, "modifySummary": "..." }` | PublishRecord（新版本号；目标版本须存在且发布成功） |
+
+### 10.2 小程序端（/app/page-configs，匿名）
+
+| 方法 | 路径 | 响应 data |
 | --- | --- | --- |
-| 页面配置 page_config | 8 个页面配置的草稿/预览/发布/版本对比/回滚（后端最后一块 P0，只影响后台，不阻塞小程序联调） | ADM-12/13/14 |
+| GET | /app/page-configs/{pageCode} | 已发布的配置 JSON；从未发布返回 `data=null`（前端走静态默认兜底） |
 
 ## 11. 术语与纹饰管理（term / motif）
 

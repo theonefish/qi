@@ -15,6 +15,17 @@ export const statsApi = {
   branches: () => http.get('/admin/stats/branches')
 }
 
+// 页面配置（ADM-12/13/14）：首页/云展馆运营位，草稿-发布-版本-回滚
+export const pageConfigApi = {
+  list: () => http.get('/admin/page-configs'),
+  get: (pageCode) => http.get(`/admin/page-configs/${pageCode}`),
+  saveDraft: (pageCode, draft) => http.put(`/admin/page-configs/${pageCode}/draft`, draft),
+  publish: (pageCode, modifySummary) => http.post(`/admin/page-configs/${pageCode}/publish`, { modifySummary }),
+  versions: (pageCode) => http.get(`/admin/page-configs/${pageCode}/publish-records`),
+  rollback: (pageCode, targetVersion, modifySummary) =>
+    http.post(`/admin/page-configs/${pageCode}/rollback`, { targetVersion, modifySummary })
+}
+
 export const categoryApi = {
   list: () => http.get('/admin/artifact-categories'),
   create: (data) => http.post('/admin/artifact-categories', data),

@@ -18,6 +18,7 @@
         </el-sub-menu>
         <el-menu-item index="/media">媒体资源</el-menu-item>
         <el-menu-item index="/products">文创商品</el-menu-item>
+        <el-menu-item index="/page-configs">页面配置</el-menu-item>
         <el-menu-item index="/feedbacks">意见反馈</el-menu-item>
         <el-menu-item v-if="superAdmin" index="/users">管理员账号</el-menu-item>
       </el-menu>

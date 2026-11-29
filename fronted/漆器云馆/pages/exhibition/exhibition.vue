@@ -3,7 +3,10 @@
 		<!-- 鉴赏舞台：深色展厅 + 聚光，单品居中，左右切换（参考鉴赏页版式） -->
 		<view class="stage">
 			<view class="stage-top">
-				<text class="stage-title">鉴赏 · 必看</text>
+				<view class="stage-heading">
+					<text class="stage-title">{{ banner.title || '鉴赏 · 必看' }}</text>
+					<text class="stage-sub" v-if="banner.sub">{{ banner.sub }}</text>
+				</view>
 				<text class="stage-count" v-if="list.length">{{ pad(current + 1) }} / {{ pad(list.length) }}</text>
 			</view>
 
@@ -111,6 +114,9 @@
 	const loading = ref(false);
 	/** 列表加载失败标记：区分「没有藏品」与「请求失败」，失败时提供重试 */
 	const loadError = ref(false);
+	// 页面配置（ADM-12/13/14）：后台发布的舞台标题；未发布时走静态默认「鉴赏 · 必看」
+	const pageConf = ref(null);
+	const banner = computed(() => (pageConf.value && pageConf.value.banner) || {});
 	// 触底分页：鉴赏列表超过 20 件时滑动到底部继续加载
 	const pageNum = ref(1);
 	const pageSize = 20;
@@ -176,6 +182,10 @@
 	async function loadList() {
 		loading.value = true;
 		loadError.value = false;
+		// 舞台标题配置：后台已发布则覆盖，失败/未发布静默走默认
+		api.pageConfig('exhibition')
+			.then((conf) => { pageConf.value = conf; })
+			.catch(() => {});
 		try {
 			const [page, cats] = await Promise.all([
 				api.artifacts({ pageNum: 1, pageSize }),
@@ -306,7 +316,9 @@
 
 	.stage { position: relative; height: 900rpx; box-sizing: border-box; padding: 24rpx 32rpx 0; }
 	.stage-top { display: flex; justify-content: space-between; align-items: baseline; padding: 0 8rpx; }
+	.stage-heading { display: flex; flex-direction: column; gap: 4rpx; }
 	.stage-title { font-size: 40rpx; font-weight: 500; letter-spacing: 6rpx; color: #e8c99a; }
+	.stage-sub { font-size: $fs-caption; color: rgba(232, 201, 154, .55); }
 	.stage-count { font-size: $fs-caption; letter-spacing: 2rpx; color: rgba(232, 201, 154, .55); }
 
 	.showcase { height: 700rpx; margin-top: 8rpx; }

@@ -6,13 +6,15 @@ spring:
     name: qi
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/shuqi_cloud_museum?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
-    username: root
-    password: 123456
+    # 凭据外置（P2）：环境变量 DB_URL / DB_USERNAME / DB_PASSWORD 可覆盖默认开发值；
+    # 生产部署务必用环境变量注入，不要把真实密码写进仓库
+    url: ${DB_URL:jdbc:mysql://localhost:3306/shuqi_cloud_museum?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
   servlet:
     multipart:
-      max-file-size: 20MB       # 9.4 限制上传大小
-      max-request-size: 50MB
+      max-file-size: 100MB      # 全局上限放宽到视频档（100MB），图片/音频的实际 20MB 限制在 LocalStorageServiceImpl 按类型校验
+      max-request-size: 120MB
 
 sa-token:
   token-name: Authorization   # 前端请求头：Authorization: <token>
@@ -22,10 +24,22 @@ sa-token:
 
 springdoc:
   swagger-ui:
-    path: /swagger-ui.html    # 接口文档地址
+    path: /swagger-ui.html    # 接口文档地址；生产 profile（application-prod.yml）里整体关闭
 
 file:
-  storage-dir: D:/shuqi-upload/   # 本地媒体文件目录（9.1 本地存储口径），WebConfig 映射为 /files/**
+  # 本地媒体文件目录（9.1 本地存储口径），WebConfig 映射为 /files/**；
+  # 生产用环境变量 FILE_STORAGE_DIR 指向可写目录（默认的 Windows 盘符不可移植）
+  storage-dir: ${FILE_STORAGE_DIR:D:/shuqi-upload/}
+
+app:
+  # CORS 白名单（P2）：默认只放开本机开发地址；局域网调试或生产用
+  # 环境变量 APP_CORS_ALLOWED_ORIGIN_PATTERNS 覆盖（逗号分隔，支持 * 通配端口）
+  cors:
+    allowed-origin-patterns: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}
+  # 初始管理员账密（仅 admin_user 为空表时生效）；生产用环境变量注入强密码
+  admin:
+    initial-username: ${APP_ADMIN_INITIAL_USERNAME:admin}
+    initial-password: ${APP_ADMIN_INITIAL_PASSWORD:admin123}
 
 logging:
   file:
@@ -33,4 +47,3 @@ logging:
   level:
     com.example.qi: info          # 业务日志基线；高频调试日志用 debug（如阅读位置上报）
     org.springframework.web: warn
-
