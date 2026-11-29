@@ -149,12 +149,11 @@
 		if (map[r.targetType]) uni.navigateTo({ url: map[r.targetType] + r.targetId });
 	}
 
-	/** 回到主线（FR-04）：进入云展馆并高亮关联章节 */
+	/** 回到主线（FR-04）：直接进入关联章节（云展馆已改为藏品鉴赏，不再承载章节列表） */
 	function backToMain() {
 		if (!chapterRelation.value) return;
 		report('back_main', { chapterId: chapterRelation.value.targetId });
-		uni.setStorageSync('shuqi_highlight', chapterRelation.value.targetId);
-		uni.switchTab({ url: '/pages/exhibition/exhibition' });
+		uni.navigateTo({ url: '/pages/chapter/chapter?id=' + chapterRelation.value.targetId });
 	}
 
 	onLoad((options) => {

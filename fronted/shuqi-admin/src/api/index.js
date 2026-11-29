@@ -123,6 +123,24 @@ export const motifApi = {
   offShelf: (id) => http.post(`/admin/motifs/${id}/off-shelf`)
 }
 
+// 文创商品（ADM-15）：图文与购买引导；库存、订单、支付仍在外部商家
+export const productApi = {
+  page: (params) => http.get('/admin/products', { params }),
+  detail: (id) => http.get(`/admin/products/${id}`),
+  create: (data) => http.post('/admin/products', data),
+  update: (id, data) => http.put(`/admin/products/${id}`, data),
+  setRelations: (id, targets) => http.put(`/admin/products/${id}/relations`, { targets }),
+  publish: (id, modifySummary) => http.post(`/admin/products/${id}/publish`, { modifySummary }),
+  offShelf: (id) => http.post(`/admin/products/${id}/off-shelf`),
+  publishRecords: (id) => http.get(`/admin/products/${id}/publish-records`)
+}
+
+// 文创商品类别字典：后端当前只提供查询与新增，故不提供改名/删除
+export const productCategoryApi = {
+  list: () => http.get('/admin/product-categories'),
+  create: (name) => http.post('/admin/product-categories', { name })
+}
+
 // 意见反馈（FR-12 补充）：分页查看、回复、删除
 export const feedbackApi = {
   page: (params) => http.get('/admin/feedbacks', { params }),

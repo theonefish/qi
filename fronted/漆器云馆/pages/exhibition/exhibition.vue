@@ -1,151 +1,261 @@
 <template>
 	<view class="page">
-		<!-- 总进度（FR-02：已完成 N / 共 M 章，序章不计入分母） -->
-		<view class="summary-card">
-			<view class="sc-left">
-				<text class="sc-num">{{ completedMain }} / {{ totalMain }}</text>
-				<text class="sc-label">已完成正章 / 已发布正章</text>
+		<!-- 鉴赏舞台：深色展厅 + 聚光，单品居中，左右切换（参考鉴赏页版式） -->
+		<view class="stage">
+			<view class="stage-top">
+				<text class="stage-title">鉴赏 · 必看</text>
+				<text class="stage-count" v-if="list.length">{{ pad(current + 1) }} / {{ pad(list.length) }}</text>
 			</view>
-			<button class="guide-btn" @click="followOrder">{{ allDone ? '从序章再看' : '按推荐顺序参观' }}</button>
+
+			<swiper class="showcase" :current="current" :circular="list.length > 1" @change="onChange">
+				<swiper-item v-for="(a, i) in list" :key="a.id">
+					<view class="slide" @click="goDetail(a.id)">
+						<view class="spotlight"></view>
+						<image v-if="a.mainImageUrl" class="art-img" :src="full(a.mainImageUrl)" mode="aspectFit" />
+						<view v-else class="art-img art-fallback"><text>藏</text></view>
+						<view class="pedestal"></view>
+						<text class="art-name">{{ a.name }}</text>
+						<text class="art-meta">
+							{{ catName(a.categoryId) }}<template v-if="a.era"> · {{ a.era }}</template>
+						</text>
+					</view>
+				</swiper-item>
+			</swiper>
+
+			<view class="arrow arrow-left" v-if="list.length > 1" @click="step(-1)"><text>‹</text></view>
+			<view class="arrow arrow-right" v-if="list.length > 1" @click="step(1)"><text>›</text></view>
+
+			<view class="scroll-hint" v-if="list.length" @click="scrollToStory">
+				<text class="hint-arrow">︿</text>
+				<text class="hint-text">下滑，走进藏品的故事</text>
+			</view>
 		</view>
 
-		<!-- 章节列表（按后台配置顺序，D-02 数量不写死） -->
-		<view class="chapter-card" v-for="(item, idx) in list" :key="item.id"
-			:class="{ highlight: highlightId === item.id }" @click="goChapter(item)">
-			<view class="cc-cover">
-				<image v-if="item.coverUrl" :src="full(item.coverUrl)" mode="aspectFill" class="cc-img" />
-				<view v-else class="cc-fallback">
-					<text class="cc-no">{{ pad(item.sortOrder) }}</text>
+		<empty-state v-if="!loading && list.length === 0" text="暂无已发布藏品" />
+
+		<!-- 藏品故事：沿用章节介绍的叙述版式（白色内容卡 + 分割线 + 正文） -->
+		<view class="story" v-if="currentArtifact">
+			<view class="story-head">
+				<text class="story-kicker">THE STORY OF THE OBJECT</text>
+				<text class="story-title">藏品的故事</text>
+				<text class="story-name">{{ currentArtifact.name }}</text>
+				<view class="story-meta">
+					<text class="sm-item" v-if="catName(currentArtifact.categoryId)">{{ catName(currentArtifact.categoryId) }}</text>
+					<text class="sm-item" v-if="currentArtifact.era">{{ currentArtifact.era }}</text>
+					<text class="sm-item" v-if="currentArtifact.material">{{ currentArtifact.material }}</text>
 				</view>
 			</view>
-			<view class="cc-info">
-				<view class="cc-tags">
-					<text class="tag" :class="item.chapterType === 0 ? 'tag-prologue' : 'tag-main'">
-						{{ item.chapterType === 0 ? '序章' : '第' + chapterOrder(idx) + '章' }}
-					</text>
-					<text class="tag tag-done" v-if="item.completed">✓ 已完成</text>
-					<text class="tag tag-read" v-else-if="item.lastReadTime">读到此章</text>
-				</view>
-				<text class="cc-title">{{ item.title }}</text>
-				<text class="cc-sub">{{ item.summary || item.subtitle || '进入章节开始阅读' }}</text>
+
+			<view class="story-divider"></view>
+
+			<view class="story-body">
+				<rich-terms v-if="storyText" :text="storyText" :term-map="termMap" @term="openTerm" />
+				<text class="story-empty" v-else>这件藏品的故事还在整理中。</text>
 			</view>
-			<text class="cc-arrow">›</text>
+
+			<view class="story-source" v-if="detail && detail.source">
+				<text>资料来源：{{ detail.source }}</text>
+			</view>
+
+			<view class="archive-btn" hover-class="press" :hover-stay-time="80" @click="goDetail(currentArtifact.id)">
+				<text>查看完整藏品档案 ›</text>
+			</view>
 		</view>
 
-		<empty-state v-if="!loading && list.length === 0" text="暂无已发布章节，请先在后台发布内容" />
+		<!-- 术语释义卡：点击故事中的术语词弹出 -->
+		<term-sheet :term="termPopup" @close="termPopup = null" />
 	</view>
 </template>
 
 <script setup>
 	import { ref, computed } from 'vue';
-	import { onShow, onPullDownRefresh } from '@dcloudio/uni-app';
+	import { onLoad } from '@dcloudio/uni-app';
 	import { api, full } from '../../utils/api.js';
-	import { anonymousId, report } from '../../utils/visitor.js';
-	import { chapterOrderAt } from '../../utils/chapter.js';
+	import { collectTermIdsFromHtml } from '../../utils/term.js';
 
 	const list = ref([]);
+	const catMap = ref({});
+	const current = ref(0);
+	const detail = ref(null);
+	const termMap = ref({});
+	const termPopup = ref(null);
 	const loading = ref(false);
-	const completedMain = ref(0);
-	const totalMain = ref(0);
-	const highlightId = ref(null);
-	/** 全部正章已完成（引导按钮切「从序章再看」） */
-	const allDone = computed(() => totalMain.value > 0 && completedMain.value >= totalMain.value);
+
+	/** 当前展示的藏品（列表项，含主图/名称/年代） */
+	const currentArtifact = computed(() => list.value[current.value] || null);
+	/** 当前藏品的故事正文（接口详情返回，story 可能带术语标记） */
+	const storyText = computed(() => (detail.value && detail.value.story) || '');
 
 	function pad(n) {
 		return String(n || 0).padStart(2, '0');
 	}
 
-	// 正章序号：与参观进度页共用同一口径（utils/chapter.js）
-	function chapterOrder(idx) {
-		return chapterOrderAt(list.value, idx);
+	function catName(id) {
+		return catMap.value[id] || '';
 	}
 
-	async function load() {
+	/** 批量取术语释义：故事里没有 [[term:ID]] 标记时不发请求 */
+	async function loadTerms(html) {
+		const ids = collectTermIdsFromHtml([html]);
+		if (!ids.length) return;
+		try {
+			const terms = (await api.terms(ids)) || [];
+			const map = {};
+			terms.forEach((t) => { map[t.id] = t; });
+			termMap.value = map;
+		} catch (e) { /* 释义加载失败不影响故事阅读 */ }
+	}
+
+	/** 点击术语词：未发布或已删除的术语给兜底提示 */
+	function openTerm(id) {
+		termPopup.value = termMap.value[id] || { name: '术语', definition: '暂无释义数据' };
+	}
+
+	/**
+	 * 加载当前藏品的详情（故事正文、资料来源）。
+	 * 左右快速切换时只保留最后一次请求的结果，避免旧响应覆盖新藏品。
+	 */
+	let loadingId = null;
+	async function loadDetail(id) {
+		if (!id || loadingId === id) return;
+		loadingId = id;
+		try {
+			const d = await api.artifact(id);
+			if (!currentArtifact.value || currentArtifact.value.id !== id) return;
+			detail.value = d.artifact;
+			loadTerms(d.artifact && d.artifact.story);
+		} catch (e) {
+			if (currentArtifact.value && currentArtifact.value.id === id) detail.value = null;
+		} finally {
+			if (loadingId === id) loadingId = null;
+		}
+	}
+
+	async function loadList() {
 		loading.value = true;
 		try {
-			const [chapters, progress] = await Promise.all([
-				api.chapters(),
-				api.progressList(anonymousId())
+			const [page, cats] = await Promise.all([
+				api.artifacts({ pageNum: 1, pageSize: 20 }),
+				api.artifactCategories()
 			]);
-			const pMap = {};
-			(progress || []).forEach((p) => { pMap[p.chapterId] = p; });
-			list.value = (chapters || []).map((c) => Object.assign({}, c, {
-				completed: !!(pMap[c.id] && pMap[c.id].completed),
-				lastNodeId: pMap[c.id] ? pMap[c.id].lastNodeId : null,
-				lastReadTime: pMap[c.id] ? pMap[c.id].lastReadTime : null
-			}));
-			totalMain.value = list.value.filter((c) => c.chapterType === 1).length;
-			completedMain.value = list.value.filter((c) => c.chapterType === 1 && c.completed).length;
-
-			// 回到主线高亮（FR-04）：由详情页设置
-			const hl = uni.getStorageSync('shuqi_highlight');
-			if (hl) {
-				highlightId.value = hl;
-				uni.removeStorageSync('shuqi_highlight');
-				setTimeout(() => { highlightId.value = null; }, 2600);
-			}
-		} finally {
+			list.value = (page && page.list) || [];
+			const map = {};
+			(cats || []).forEach((c) => { map[c.id] = c.name; });
+			catMap.value = map;
+			if (list.value.length) loadDetail(list.value[0].id);
+		} catch (e) { /* request 已提示 */ } finally {
 			loading.value = false;
 		}
 	}
 
-	/** 推荐顺序：第一个未完成的正章；全部完成则回序章（FR-02） */
-	function followOrder() {
-		let target = null;
-		for (const c of list.value) {
-			if (c.chapterType === 1 && !c.completed) { target = c; break; }
-		}
-		if (!target && list.value.length) {
-			target = list.value.find((c) => c.chapterType === 1 && !c.completed) || list.value[0];
-		}
-		if (target) goChapter(target);
+	function onChange(e) {
+		current.value = e.detail.current;
+		detail.value = null;
+		loadDetail(currentArtifact.value && currentArtifact.value.id);
 	}
 
-	function goChapter(item) {
-		const url = '/pages/chapter/chapter?id=' + item.id +
-			(item.lastNodeId ? '&nodeId=' + item.lastNodeId : '');
-		uni.navigateTo({ url });
+	/** 左右箭头切换：首尾循环 */
+	function step(dir) {
+		if (!list.value.length) return;
+		const total = list.value.length;
+		current.value = (current.value + dir + total) % total;
+		detail.value = null;
+		loadDetail(currentArtifact.value && currentArtifact.value.id);
 	}
 
-	onShow(() => { load(); });
-	onPullDownRefresh(() => { load().finally(() => uni.stopPullDownRefresh()); });
+	/** 下滑提示：定位到故事区顶部 */
+	function scrollToStory() {
+		const query = uni.createSelectorQuery();
+		query.select('.story').boundingClientRect();
+		query.selectViewport().scrollOffset();
+		query.exec((res) => {
+			if (res[0] && res[1]) {
+				uni.pageScrollTo({ scrollTop: res[1].scrollTop + res[0].top - 8, duration: 300 });
+			}
+		});
+	}
+
+	function goDetail(id) {
+		if (id) uni.navigateTo({ url: '/pages/artifact/artifact?id=' + id });
+	}
+
+	onLoad(() => {
+		loadList();
+	});
 </script>
 
 <style lang="scss" scoped>
-	.page { padding: $sp-5 $gutter $sp-7; }
-	.summary-card {
-		background: $grad-ink; color: $cream; border-radius: $r-hero;
-		padding: $sp-6 $sp-6; display: flex; align-items: center; justify-content: space-between;
+	/* 鉴赏页为深色展厅特例：主色取漆器金与墨褐，不套用米纸底 */
+	.page { min-height: 100vh; background: #16100d; padding-bottom: $sp-8; }
+
+	.stage { position: relative; height: 900rpx; box-sizing: border-box; padding: 24rpx 32rpx 0; }
+	.stage-top { display: flex; justify-content: space-between; align-items: baseline; padding: 0 8rpx; }
+	.stage-title { font-size: 40rpx; font-weight: 500; letter-spacing: 6rpx; color: #e8c99a; }
+	.stage-count { font-size: $fs-caption; letter-spacing: 2rpx; color: rgba(232, 201, 154, .55); }
+
+	.showcase { height: 700rpx; margin-top: 8rpx; }
+	.slide {
+		position: relative; height: 100%; padding-top: 24rpx;
+		display: flex; flex-direction: column; align-items: center;
 	}
-	.sc-num { display: block; font-size: $fs-display; font-weight: 600; font-variant-numeric: tabular-nums; }
-	.sc-label { display: block; font-size: $fs-caption; color: $cream-2; margin-top: $sp-1; }
-	.guide-btn {
-		background: rgba(255, 245, 232, .14); border: 1rpx solid rgba(237, 213, 175, .5);
-		color: $cream; font-size: $fs-meta; border-radius: $r-pill; padding: 4rpx $sp-5; line-height: 2;
+	/* 聚光：顶部椭圆光晕，让器物像悬浮展示 */
+	.spotlight {
+		position: absolute; left: 50%; top: 60rpx; width: 700rpx; height: 620rpx;
+		transform: translateX(-50%); pointer-events: none;
+		background: radial-gradient(ellipse at 50% 30%, rgba(232, 201, 154, .18) 0%, rgba(232, 201, 154, .05) 45%, rgba(232, 201, 154, 0) 72%);
 	}
-	.chapter-card {
-		margin-top: $sp-5; background: $card-bg; border: $card-border; border-radius: $r-card;
-		display: flex; align-items: center; padding: $sp-4; position: relative;
+	.art-img { position: relative; z-index: 2; width: 560rpx; height: 500rpx; }
+	.art-fallback {
+		display: flex; align-items: center; justify-content: center;
+		color: rgba(232, 201, 154, .35); font-size: 120rpx; font-family: Georgia, serif;
 	}
-	.chapter-card.highlight { border-color: $red2; box-shadow: 0 0 0 4rpx rgba(156, 73, 57, .18); }
-	.cc-cover { width: 170rpx; height: 130rpx; border-radius: $r-thumb; overflow: hidden; flex-shrink: 0; background: #e8dfd2; }
-	.cc-img { width: 100%; height: 100%; }
-	.cc-fallback {
-		width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
-		background: $grad-red;
+	/* 展台碟：器物下方的椭圆阴影 */
+	.pedestal {
+		position: relative; z-index: 1; width: 420rpx; height: 44rpx; margin-top: -28rpx;
+		border-radius: 50%;
+		background: radial-gradient(ellipse at center, rgba(0, 0, 0, .7) 0%, rgba(0, 0, 0, 0) 70%);
 	}
-	.cc-no { color: #e8c99a; font-size: $fs-title; font-family: Georgia, serif; }
-	.cc-info { flex: 1; margin: 0 $sp-3; overflow: hidden; }
-	.cc-tags { display: flex; gap: $sp-1; margin-bottom: $sp-1; }
-	.tag { font-size: $fs-kicker; padding: 2rpx 14rpx; border-radius: $r-pill; }
-	.tag-prologue { background: #e9e0cf; color: #6e5f4e; }
-	.tag-main { background: rgba(118, 45, 37, .1); color: $red; }
-	.tag-done { background: rgba(95, 118, 94, .14); color: $green; }
-	.tag-read { background: rgba(181, 138, 74, .14); color: $gold-deep; }
-	.cc-title { display: block; font-size: $fs-section; font-weight: 600; color: $ink; }
-	.cc-sub {
-		display: block; font-size: $fs-meta; color: $muted; margin-top: $sp-1;
-		overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+	.art-name {
+		display: block; text-align: center; margin-top: 34rpx;
+		font-size: 44rpx; font-weight: 500; letter-spacing: 4rpx; color: #f0dcb6;
 	}
-	.cc-arrow { color: $gold-deep; font-size: 34rpx; }
+	.art-meta { display: block; text-align: center; margin-top: 12rpx; font-size: $fs-caption; letter-spacing: 2rpx; color: rgba(232, 201, 154, .6); }
+
+	.arrow {
+		position: absolute; top: 320rpx; width: 64rpx; height: 64rpx;
+		display: flex; align-items: center; justify-content: center;
+		color: #c9a25f; font-size: 56rpx; line-height: 1;
+	}
+	.arrow-left { left: 6rpx; }
+	.arrow-right { right: 6rpx; }
+
+	.scroll-hint { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; }
+	.hint-arrow { display: block; font-size: 34rpx; color: #c9a25f; }
+	.hint-text { display: block; margin-top: 4rpx; font-size: $fs-caption; letter-spacing: 2rpx; color: rgba(232, 201, 154, .55); }
+
+	/* ---------- 藏品故事（沿用章节介绍的叙述卡） ---------- */
+	.story {
+		position: relative; margin-top: 20rpx;
+		background: $paper2; border-radius: 36rpx 36rpx 0 0;
+		padding: 44rpx 40rpx calc(56rpx + env(safe-area-inset-bottom));
+	}
+	.story-kicker { display: block; font-size: $fs-kicker; letter-spacing: 4rpx; color: $gold-deep; }
+	.story-title {
+		display: block; margin-top: 10rpx;
+		font-size: 52rpx; font-weight: 600; letter-spacing: 2rpx; line-height: 1.35; color: $ink;
+	}
+	.story-name { display: block; margin-top: 12rpx; font-size: 26rpx; color: $muted; line-height: 1.7; }
+	.story-meta { display: flex; flex-wrap: wrap; gap: $sp-2; margin-top: 14rpx; }
+	.sm-item {
+		font-size: $fs-caption; color: $red; background: rgba(118, 45, 37, .08);
+		border-radius: $r-pill; padding: 4rpx 18rpx;
+	}
+	.story-divider { height: 1rpx; background: $line; margin: 32rpx 0 0; }
+	.story-body { padding-top: 28rpx; }
+	.story-empty { display: block; font-size: 26rpx; color: $muted; line-height: 1.9; }
+	.story-source { margin-top: $sp-5; font-size: $fs-caption; color: #9b8c7c; line-height: 1.8; }
+	.archive-btn {
+		margin-top: $sp-6; height: $btn-h; line-height: $btn-h; text-align: center;
+		border: 1rpx solid $red2; color: $red; border-radius: $r-pill; font-size: $fs-body;
+	}
 </style>

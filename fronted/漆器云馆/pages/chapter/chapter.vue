@@ -1,29 +1,35 @@
 <template>
 	<view class="page">
-		<!-- 阅读进度（原型 progress-wrap：与全馆完成进度区分，14.5） -->
-		<view class="progress-wrap">
-			<text class="progress-label">{{ chapter ? chapter.title : '加载中' }}</text>
-			<view class="progress-track"><view class="progress-fill" :style="{ width: readPercent + '%' }"></view></view>
-			<text class="progress-num">{{ readPercent }}%</text>
-		</view>
-
-		<!-- 章节主视觉 -->
+		<!-- 顶部大图（参考图文详情版式：满屏封面 + 查看大图） -->
 		<view class="hero">
-			<image v-if="chapter && chapter.coverUrl" :src="full(chapter.coverUrl)" mode="aspectFill" class="hero-img" />
+			<image v-if="chapter && chapter.coverUrl" :src="full(chapter.coverUrl)" mode="aspectFill"
+				class="hero-img" @click="previewCover" />
 			<view v-else class="hero-fallback">
 				<text class="hero-no">{{ chapterNo }}</text>
 			</view>
-			<view class="hero-copy">
-				<text class="eyebrow">SHU QI YUN GUAN · DIGITAL EXHIBITION</text>
-				<text class="chapter-no">CHAPTER {{ pad(chapter ? chapter.sortOrder : 0) }}</text>
-				<text class="hero-title">{{ chapter ? chapter.title : '' }}</text>
-				<text class="hero-sub">{{ chapter ? (chapter.subtitle || chapter.summary || '') : '' }}</text>
+			<view class="hero-zoom" v-if="chapter && chapter.coverUrl" @click="previewCover">
+				<text>查看大图</text>
 			</view>
 		</view>
 
+		<!-- 内容卡：圆角上沿盖住大图，标题/元信息/分割线/正文依次排布（参考图文详情版式） -->
+		<view class="sheet-head">
+			<text class="sheet-title">{{ chapter ? chapter.title : '加载中' }}</text>
+			<text class="sheet-sub" v-if="chapter && chapter.subtitle">{{ chapter.subtitle }}</text>
+			<view class="meta-line">
+				<text class="meta-item">{{ chapterNo }}</text>
+			</view>
+			<view class="meta-line">
+				<text class="meta-item">阅读进度</text>
+				<view class="meta-track"><view class="meta-fill" :style="{ width: readPercent + '%' }"></view></view>
+				<text class="meta-num">{{ readPercent }}%</text>
+			</view>
+		</view>
+
+		<view class="sheet-divider"></view>
+
 		<!-- 章节摘要（故事引入） -->
 		<view class="intro" v-if="chapter && chapter.summary">
-			<text class="section-kicker">THE STORY BEGINS</text>
 			<text class="intro-text">{{ chapter.summary }}</text>
 		</view>
 
@@ -153,7 +159,7 @@
 					<text class="nav-hint" v-if="prevChapter" @click="goPrev">‹ 上一章 · {{ prevChapter.title }}</text>
 					<text class="nav-hint nav-next" v-if="nextChapter" @click="goNext">下一章 · {{ nextChapter.title }} ›</text>
 				</view>
-				<text class="next-hint" v-else>你已完成本次参观 · 可回到云展馆重读</text>
+				<text class="next-hint" v-else>你已完成本次参观 · 可从序章再看一遍</text>
 			</view>
 		</view>
 		<view class="bottom-space"></view>
@@ -265,6 +271,12 @@
 		if (!chapter.value) return '';
 		return (chapter.value.chapterType === 0 ? '序章 · ' : '') + 'CHAPTER ' + pad(chapter.value.sortOrder);
 	});
+
+	/** 查看大图：点击封面或「查看大图」按钮，全屏浏览本章主视觉 */
+	function previewCover() {
+		const url = chapter.value && chapter.value.coverUrl;
+		if (url) uni.previewImage({ urls: [full(url)] });
+	}
 
 	const currentNodeTitle = computed(() => {
 		const n = nodes.value.find((x) => x.id === currentNodeId.value);
@@ -549,36 +561,52 @@
 </script>
 
 <style lang="scss" scoped>
-	.page { padding-bottom: 40rpx; }
-	.progress-wrap {
-		display: flex; align-items: center; gap: 16rpx;
-		padding: 16rpx 34rpx 12rpx; background: $paper;
-	}
-	.progress-label { font-size: 20rpx; color: $muted; white-space: nowrap; max-width: 220rpx; overflow: hidden; text-overflow: ellipsis; }
-	.progress-track { height: 6rpx; background: #e5d9c8; border-radius: 6rpx; overflow: hidden; flex: 1; }
-	.progress-fill { height: 100%; background: $red2; transition: width .2s; }
-	.progress-num { font-size: 20rpx; color: $red; }
+	.page { padding-bottom: 40rpx; background: $paper2; }
 
+	/* 顶部大图：满屏封面，无留白（参考图文详情版式） */
 	.hero {
-		margin: 8rpx 32rpx 0; border-radius: 24rpx; overflow: hidden; position: relative;
-		min-height: 420rpx; background: radial-gradient(ellipse at 75% 28%, #a75c42 0%, #7e352d 39%, #351b1b 100%);
+		position: relative; width: 100%; height: 720rpx; overflow: hidden;
+		background: radial-gradient(ellipse at 75% 28%, #a75c42 0%, #7e352d 39%, #351b1b 100%);
 	}
-	.hero-img { position: absolute; width: 100%; height: 100%; }
-	.hero-fallback { position: absolute; width: 100%; height: 100%; display: grid; place-items: center; }
+	.hero-img { display: block; width: 100%; height: 100%; }
+	.hero-fallback { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: grid; place-items: center; }
 	.hero-no { color: rgba(232, 201, 154, .5); font-size: 120rpx; font-family: Georgia, serif; }
-	.hero-copy { position: absolute; left: 44rpx; right: 44rpx; bottom: 44rpx; color: #fff8ea; }
-	.eyebrow { display: block; font-size: 16rpx; letter-spacing: 4rpx; color: #e8c99a; }
-	.chapter-no { display: block; font-size: 22rpx; letter-spacing: 4rpx; color: #eacb9c; margin-top: 12rpx; font-family: Georgia, serif; }
-	.hero-title { display: block; font-size: 60rpx; font-weight: 500; letter-spacing: 10rpx; margin: 8rpx 0 10rpx; }
-	.hero-sub { display: block; font-size: 24rpx; color: #f1e0ce; }
+	/* 「查看大图」胶囊按钮：贴在大图底部、内容卡上沿上方 */
+	.hero-zoom {
+		position: absolute; left: 50%; bottom: 92rpx; transform: translateX(-50%);
+		padding: 12rpx 36rpx; border-radius: $r-pill;
+		background: rgba(24, 18, 15, .45); border: 1rpx solid rgba(255, 245, 232, .35);
+		color: #fff5e9; font-size: 22rpx; letter-spacing: 2rpx;
+	}
 
-	.intro { padding: 44rpx 44rpx 20rpx; }
-	.section-kicker { font-size: 18rpx; color: $gold; letter-spacing: 4rpx; display: block; margin-bottom: 12rpx; }
-	.intro-text { font-size: 26rpx; color: #655d54; line-height: 2; }
+	/* 内容卡：圆角上沿压住大图底部，与页面同色形成无缝白底 */
+	.sheet-head {
+		position: relative; z-index: 2; margin-top: -44rpx;
+		background: $paper2; border-radius: 36rpx 36rpx 0 0;
+		padding: 44rpx 40rpx 0;
+	}
+	.sheet-title {
+		display: block; font-size: 56rpx; font-weight: 600;
+		letter-spacing: 2rpx; line-height: 1.35; color: $ink;
+	}
+	.sheet-sub { display: block; font-size: 26rpx; color: $muted; margin-top: 14rpx; line-height: 1.7; }
+	/* 元信息：章节编号 + 阅读进度（对应参考图的展期/地点两行） */
+	.meta-line { display: flex; align-items: center; gap: 14rpx; margin-top: 14rpx; }
+	.meta-item { font-size: 22rpx; color: #9a8f84; letter-spacing: 1rpx; }
+	.meta-track { flex: 1; height: 6rpx; background: #ece3d5; border-radius: 6rpx; overflow: hidden; }
+	.meta-fill { height: 100%; background: $red2; transition: width .2s; }
+	.meta-num { font-size: 22rpx; color: $red; }
+	.sheet-divider { height: 1rpx; background: $line; margin: 32rpx 40rpx 0; }
+
+	.intro { padding: 32rpx 40rpx 8rpx; }
+	.intro-text {
+		display: block; font-size: 28rpx; color: #5f564c; line-height: 2;
+		text-align: justify; letter-spacing: .5rpx;
+	}
 
 	.node-nav {
-		position: sticky; top: 0; z-index: 15; background: rgba(246, 241, 232, .97);
-		padding: 18rpx 30rpx; border-top: 1rpx solid #ece3d6; border-bottom: 1rpx solid #e7ddcf;
+		position: sticky; top: 0; z-index: 15; background: rgba(255, 253, 248, .97);
+		padding: 12rpx 30rpx; border-top: 1rpx solid #f0e8db; border-bottom: 1rpx solid #e7ddcf;
 		white-space: nowrap;
 	}
 	.node-nav-inner { display: flex; gap: 14rpx; }
@@ -611,7 +639,7 @@
 		border-radius: $r-pill; padding: 4rpx 16rpx; }
 
 	.content { padding: 0 40rpx 30rpx; }
-	.node-section { padding: 46rpx 4rpx 40rpx; border-bottom: 1rpx solid $line; }
+	.node-section { padding: 26rpx 4rpx 36rpx; border-bottom: 1rpx solid $line; }
 	.section-head { display: flex; gap: 20rpx; margin-bottom: 22rpx; }
 	.section-index { font-family: Georgia, serif; font-size: 40rpx; color: #b18c5c; min-width: 56rpx; }
 	.sh-text { flex: 1; }

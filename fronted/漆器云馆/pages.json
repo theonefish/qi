@@ -9,11 +9,15 @@
 		},
 		{
 			"path": "pages/exhibition/exhibition",
-			"style": { "navigationBarTitleText": "云展馆", "enablePullDownRefresh": true }
+			"style": {
+				"navigationBarTitleText": "云展馆",
+				"navigationBarBackgroundColor": "#16100d",
+				"navigationBarTextStyle": "white"
+			}
 		},
 		{
 			"path": "pages/artifacts/artifacts",
-			"style": { "navigationBarTitleText": "藏品" }
+			"style": { "navigationBarTitleText": "文创商城" }
 		},
 		{
 			"path": "pages/member/member",
@@ -34,10 +38,6 @@
 		{
 			"path": "pages/motifs/motifs",
 			"style": { "navigationBarTitleText": "纹饰资料" }
-		},
-		{
-			"path": "pages/products/products",
-			"style": { "navigationBarTitleText": "文创商品", "enablePullDownRefresh": true }
 		},
 		{
 			"path": "pages/product/product",
@@ -98,7 +98,7 @@
 			},
 			{
 				"pagePath": "pages/artifacts/artifacts",
-				"text": "藏品",
+				"text": "文创",
 				"iconPath": "static/tab/artifact.png",
 				"selectedIconPath": "static/tab/artifact-active.png"
 			},

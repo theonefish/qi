@@ -30,6 +30,9 @@ const routes = [
       { path: 'motifs', component: () => import('../views/MotifList.vue'), meta: { title: '纹饰资料' } },
       { path: 'motifs/new', component: () => import('../views/MotifEdit.vue'), meta: { title: '新增纹饰' } },
       { path: 'motifs/:id/edit', component: () => import('../views/MotifEdit.vue'), meta: { title: '纹饰编辑' } },
+      { path: 'products', component: () => import('../views/ProductList.vue'), meta: { title: '文创商品' } },
+      { path: 'products/new', component: () => import('../views/ProductEdit.vue'), meta: { title: '新增商品' } },
+      { path: 'products/:id/edit', component: () => import('../views/ProductEdit.vue'), meta: { title: '商品编辑' } },
       { path: 'media', component: () => import('../views/MediaLibrary.vue'), meta: { title: '媒体资源' } },
       { path: 'feedbacks', component: () => import('../views/FeedbackList.vue'), meta: { title: '意见反馈' } },
       {

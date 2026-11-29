@@ -1,86 +1,93 @@
 <template>
 	<view class="page">
-		<!-- 品牌主视觉（内置 hero 图 + 深色遮罩，保证标题可读） -->
-		<view class="hero">
-			<image class="hero-bg" src="/static/hero/home.jpg" mode="aspectFill" />
-			<view class="hero-mask"></view>
-			<view class="hero-content">
-				<text class="hero-eyebrow">SHU QI YUN GUAN · DIGITAL EXHIBITION</text>
-				<text class="hero-title">蜀 漆 云 馆</text>
-				<text class="hero-sub">从历史、工艺、器物与传承人四个角度，认识成都漆艺</text>
-			</view>
-		</view>
-
-		<!-- 参观卡：首页唯一主行动（合并原「开始/继续参观」与「进度卡」，FR-01 / FR-05） -->
-		<view class="visit-card" hover-class="press" :hover-stay-time="80" @click="startVisit">
-			<view class="vc-head">
-				<text class="vc-title">{{ lastRead ? '继续参观' : '开始参观' }}</text>
-				<text class="vc-num" v-if="totalMain > 0">{{ completedMain }} / {{ totalMain }} 章 ›</text>
-				<text class="vc-num" v-else>›</text>
-			</view>
-			<text class="vc-hint" v-if="lastRead">
-				上次读到「{{ lastRead.chapterTitle }}」{{ lastRead.nodeTitle ? ' · ' + lastRead.nodeTitle : '' }}
-			</text>
-			<text class="vc-hint" v-else>按推荐顺序完成全部章节的参观</text>
-			<view class="vc-bar" v-if="totalMain > 0">
-				<view class="vc-fill" :style="{ width: progressPercent + '%' }"></view>
-			</view>
-		</view>
-
-		<!-- 内容主干：2×2 大宫格（工艺/传承人为非底部导航页面，首页是主要到达路径） -->
-		<view class="entry-primary">
-			<view class="ep-item" hover-class="press" :hover-stay-time="80"
-				@click="go('/pages/exhibition/exhibition', true)">
-				<image class="ep-icon" src="/static/icons/entry-guan.png" mode="aspectFit" />
-				<text class="ep-name">云展馆</text>
-				<text class="ep-sub">按章节顺序参观</text>
-			</view>
-			<view class="ep-item" hover-class="press" :hover-stay-time="80"
-				@click="go('/pages/artifacts/artifacts', true)">
-				<image class="ep-icon" src="/static/icons/entry-cang.png" mode="aspectFit" />
-				<text class="ep-name">藏品</text>
-				<text class="ep-sub">按类别浏览器物</text>
-			</view>
-			<view class="ep-item" hover-class="press" :hover-stay-time="80"
-				@click="go('/pages/crafts/crafts')">
-				<image class="ep-icon" src="/static/icons/entry-gong.png" mode="aspectFit" />
-				<text class="ep-name">漆艺工艺</text>
-				<text class="ep-sub">材料、工序与技法</text>
-			</view>
-			<view class="ep-item" hover-class="press" :hover-stay-time="80"
-				@click="go('/pages/inheritors/inheritors')">
-				<image class="ep-icon" src="/static/icons/entry-jiang.png" mode="aspectFit" />
-				<text class="ep-name">传承人</text>
-				<text class="ep-sub">技艺背后的人</text>
-			</view>
-		</view>
-
-		<!-- 次级内容：两张半宽横卡 -->
-		<view class="entry-secondary">
-			<view class="es-card" hover-class="press" :hover-stay-time="80" @click="go('/pages/motifs/motifs')">
-				<image class="es-icon" src="/static/icons/entry-shi.png" mode="aspectFit" />
-				<view class="es-body">
-					<text class="es-name">纹饰主题</text>
-					<text class="es-sub">纹样与文化寓意</text>
+		<!-- 顶部海报轮播：品牌主视觉 + 章节封面，下方圆点指示（参考首页版式） -->
+		<swiper class="hero-swiper" :circular="slides.length > 1" :autoplay="slides.length > 1"
+			:interval="5000" :duration="400" @change="onSlideChange">
+			<swiper-item v-for="s in slides" :key="s.id">
+				<view class="slide" @click="openSlide(s)">
+					<image class="slide-img" :src="s.cover" mode="aspectFill" />
+					<view class="slide-mask"></view>
+					<view class="slide-copy">
+						<text class="slide-eyebrow">{{ s.eyebrow }}</text>
+						<text class="slide-title">{{ s.title }}</text>
+						<text class="slide-sub" v-if="s.sub">{{ s.sub }}</text>
+					</view>
 				</view>
+			</swiper-item>
+		</swiper>
+		<view class="dots" v-if="slides.length > 1">
+			<view class="dot" v-for="(s, i) in slides" :key="s.id" :class="{ on: i === slideIndex }"></view>
+		</view>
+
+		<!-- 双列快捷入口：云展馆 / 文创（对应参考图的两列免预约） -->
+		<view class="quick-row">
+			<view class="quick" hover-class="press" :hover-stay-time="80" @click="go('/pages/exhibition/exhibition', true)">
+				<view class="q-line">
+					<view class="q-dot"></view>
+					<text class="q-title">云展馆</text>
+				</view>
+				<text class="q-sub">鉴赏精选藏品</text>
 			</view>
-			<view class="es-card" hover-class="press" :hover-stay-time="80" @click="go('/pages/products/products')">
-				<image class="es-icon" src="/static/icons/entry-sheng.png" mode="aspectFit" />
-				<view class="es-body">
-					<text class="es-name">文创商品</text>
-					<text class="es-sub">把漆艺带回家</text>
+			<view class="quick" hover-class="press" :hover-stay-time="80" @click="go('/pages/artifacts/artifacts', true)">
+				<view class="q-line">
+					<view class="q-dot"></view>
+					<text class="q-title">文创</text>
+				</view>
+				<text class="q-sub">文创好物与手作</text>
+			</view>
+		</view>
+
+		<!-- 一大两小宫格：左侧主行动（继续/开始参观），右侧工艺与传承人 -->
+		<view class="mosaic">
+			<view class="ms-main" hover-class="press" :hover-stay-time="80" @click="startVisit">
+				<text class="mm-kicker">DIGITAL EXHIBITION</text>
+				<text class="mm-title">{{ lastRead ? '继续参观' : '开始参观' }}</text>
+				<text class="mm-sub" v-if="lastRead">
+					上次读到「{{ lastRead.chapterTitle }}」{{ lastRead.nodeTitle ? ' · ' + lastRead.nodeTitle : '' }}
+				</text>
+				<text class="mm-sub" v-else>按推荐顺序完成全部章节的参观</text>
+				<view class="mm-bar" v-if="totalMain > 0">
+					<view class="mm-fill" :style="{ width: progressPercent + '%' }"></view>
+				</view>
+				<text class="mm-num" v-if="totalMain > 0">{{ completedMain }} / {{ totalMain }} 章</text>
+			</view>
+
+			<view class="ms-side">
+				<view class="ms-card" hover-class="press" :hover-stay-time="80" @click="go('/pages/crafts/crafts')">
+					<image class="ms-icon" src="/static/icons/entry-gong.png" mode="aspectFit" />
+					<view class="ms-body">
+						<text class="ms-name">漆艺工艺</text>
+						<text class="ms-sub">材料、工序与技法</text>
+					</view>
+				</view>
+				<view class="ms-card" hover-class="press" :hover-stay-time="80" @click="go('/pages/inheritors/inheritors')">
+					<image class="ms-icon" src="/static/icons/entry-jiang.png" mode="aspectFit" />
+					<view class="ms-body">
+						<text class="ms-name">传承人</text>
+						<text class="ms-sub">技艺背后的人</text>
+					</view>
 				</view>
 			</view>
 		</view>
 
-		<!-- 工具入口：三枚文字胶囊 -->
-		<view class="entry-minor">
-			<view class="em-pill" hover-class="press" :hover-stay-time="80"
-				@click="go('/pages/favorites/favorites')"><text>我的收藏</text></view>
-			<view class="em-pill" hover-class="press" :hover-stay-time="80"
-				@click="go('/pages/progress/progress')"><text>参观进度</text></view>
-			<view class="em-pill" hover-class="press" :hover-stay-time="80"
-				@click="go('/pages/feedback/feedback')"><text>意见反馈</text></view>
+		<!-- 底部四个图标入口：纹饰 / 进度 / 收藏 / 反馈 -->
+		<view class="icon-row">
+			<view class="ir-item" hover-class="press" :hover-stay-time="80" @click="go('/pages/motifs/motifs')">
+				<view class="ir-icon"><image src="/static/icons/entry-cheng.png" mode="aspectFit" class="ir-img" /></view>
+				<text class="ir-label">纹饰主题</text>
+			</view>
+			<view class="ir-item" hover-class="press" :hover-stay-time="80" @click="go('/pages/progress/progress')">
+				<view class="ir-icon"><image src="/static/icons/entry-guan.png" mode="aspectFit" class="ir-img" /></view>
+				<text class="ir-label">参观进度</text>
+			</view>
+			<view class="ir-item" hover-class="press" :hover-stay-time="80" @click="go('/pages/favorites/favorites')">
+				<view class="ir-icon"><image src="/static/icons/entry-shou.png" mode="aspectFit" class="ir-img" /></view>
+				<text class="ir-label">我的收藏</text>
+			</view>
+			<view class="ir-item" hover-class="press" :hover-stay-time="80" @click="go('/pages/feedback/feedback')">
+				<view class="ir-icon"><image src="/static/icons/entry-sheng.png" mode="aspectFit" class="ir-img" /></view>
+				<text class="ir-label">意见反馈</text>
+			</view>
 		</view>
 
 		<!-- 关于展馆（FR-12） -->
@@ -92,15 +99,43 @@
 </template>
 
 <script setup>
-	import { ref } from 'vue';
+	import { ref, computed } from 'vue';
 	import { onShow } from '@dcloudio/uni-app';
-	import { api } from '../../utils/api.js';
+	import { api, full } from '../../utils/api.js';
 	import { anonymousId } from '../../utils/visitor.js';
 
 	const lastRead = ref(null);
 	const completedMain = ref(0);
 	const totalMain = ref(0);
 	const progressPercent = ref(0);
+	const chapters = ref([]);
+	const slideIndex = ref(0);
+
+	/**
+	 * 轮播内容：首发品牌主视觉，其后最多 3 个有封面的章节。
+	 * 与参考图一致，用海报 + 圆点承载「当前主推内容」。
+	 */
+	const slides = computed(() => {
+		const list = [{
+			id: 'brand',
+			brand: true,
+			cover: '/static/hero/home.jpg',
+			eyebrow: 'SHU QI YUN GUAN · DIGITAL EXHIBITION',
+			title: '蜀 漆 云 馆',
+			sub: '从历史、工艺、器物与传承人四个角度，认识成都漆艺'
+		}];
+		chapters.value.filter((c) => c.coverUrl).slice(0, 3).forEach((c) => {
+			list.push({
+				id: 'chapter-' + c.id,
+				chapterId: c.id,
+				cover: full(c.coverUrl),
+				eyebrow: (c.chapterType === 0 ? '序章' : '第 ' + c.sortOrder + ' 章') + ' · CHAPTER',
+				title: c.title,
+				sub: c.subtitle || c.summary || ''
+			});
+		});
+		return list;
+	});
 
 	async function load() {
 		try {
@@ -109,17 +144,42 @@
 			completedMain.value = s.completedMain;
 			totalMain.value = s.totalMain;
 			progressPercent.value = s.progressPercent;
-		} catch (e) { /* 首页数据加载失败不阻塞展示 */ }
+		} catch (e) { /* 进度数据加载失败不阻塞展示 */ }
+		try {
+			// 轮播用章节封面：失败时只保留品牌主视觉，不影响首页其他入口
+			chapters.value = (await api.chapters()) || [];
+		} catch (e) { /* 章节列表加载失败仅影响轮播 */ }
 	}
 
-	function startVisit() {
+	function onSlideChange(e) {
+		slideIndex.value = e.detail.current;
+	}
+
+	/** 轮播点击：品牌位去云展馆，章节位直接进入对应章节 */
+	function openSlide(s) {
+		if (s.brand) {
+			uni.switchTab({ url: '/pages/exhibition/exhibition' });
+		} else {
+			uni.navigateTo({ url: '/pages/chapter/chapter?id=' + s.chapterId });
+		}
+	}
+
+	/** 主行动：有续读记录回到上次位置，否则直接进入第一章（云展馆已改为藏品鉴赏） */
+	async function startVisit() {
 		if (lastRead.value) {
 			const url = '/pages/chapter/chapter?id=' + lastRead.value.chapterId +
 				(lastRead.value.nodeId ? '&nodeId=' + lastRead.value.nodeId : '');
 			uni.navigateTo({ url });
-		} else {
-			uni.switchTab({ url: '/pages/exhibition/exhibition' });
+			return;
 		}
+		try {
+			const first = ((await api.chapters()) || [])[0];
+			if (first) {
+				uni.navigateTo({ url: '/pages/chapter/chapter?id=' + first.id });
+			} else {
+				uni.showToast({ title: '暂无已发布章节', icon: 'none' });
+			}
+		} catch (e) { /* request 已提示 */ }
 	}
 
 	function go(url, isTab) {
@@ -132,92 +192,81 @@
 </script>
 
 <style lang="scss" scoped>
-	.page { padding-bottom: $sp-8; }
+	.page { padding-bottom: $sp-8; background: $paper; }
 
-	/* ---------- 主视觉 ---------- */
-	/* hero 渐变属方案豁免项：保留原有三档红棕，不并入 $grad-red */
-	.hero {
-		margin: $sp-4 $gutter 0;
-		border-radius: $r-hero; overflow: hidden; position: relative;
-		min-height: 320rpx; padding: 80rpx 50rpx; color: #fff8ea;
+	/* ---------- 顶部海报轮播 ---------- */
+	.hero-swiper {
+		height: 520rpx; margin: $sp-4 $gutter 0;
+		border-radius: $r-hero; overflow: hidden;
+		/* hero 渐变属方案豁免项：保留原有三档红棕，不并入 $grad-red */
 		background: radial-gradient(ellipse at 75% 28%, #a75c42 0%, #7e352d 39%, #351b1b 100%);
 	}
-	.hero-bg {
-		position: absolute; left: 0; top: 0; width: 100%; height: 100%;
-		display: block; z-index: 0;
+	.slide { position: relative; width: 100%; height: 100%; }
+	.slide-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+	.slide-mask {
+		position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+		background: linear-gradient(90deg, rgba(24, 14, 12, .90) 0%, rgba(24, 14, 12, .72) 42%, rgba(24, 14, 12, .34) 72%, rgba(24, 14, 12, .10) 100%);
 	}
-	.hero-mask {
-		position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 1;
-		background: linear-gradient(90deg, rgba(24, 14, 12, .90) 0%, rgba(24, 14, 12, .74) 42%, rgba(24, 14, 12, .38) 72%, rgba(24, 14, 12, .12) 100%);
+	.slide-copy { position: absolute; left: 44rpx; right: 44rpx; bottom: 44rpx; max-width: 82%; }
+	.slide-eyebrow { display: block; font-size: $fs-kicker; letter-spacing: 5rpx; color: #e8c99a; }
+	.slide-title {
+		display: block; font-size: $fs-hero; letter-spacing: 12rpx; margin: 14rpx 0 10rpx;
+		font-weight: 500; color: #fff8ea; text-shadow: 0 2rpx 12rpx rgba(0, 0, 0, .35);
 	}
-	.hero-content { position: relative; z-index: 2; max-width: 72%; }
-	.hero-eyebrow { font-size: $fs-kicker; letter-spacing: 5rpx; color: #e8c99a; display: block; }
-	.hero-title {
-		display: block; font-size: $fs-hero; letter-spacing: 14rpx; margin: 14rpx 0 10rpx;
-		font-weight: 500; text-shadow: 0 2rpx 12rpx rgba(0, 0, 0, .35);
-	}
-	.hero-sub { display: block; font-size: $fs-meta; color: #f1e0ce; text-shadow: 0 2rpx 10rpx rgba(0, 0, 0, .3); }
+	.slide-sub { display: block; font-size: $fs-meta; color: #f1e0ce; line-height: 1.6; text-shadow: 0 2rpx 10rpx rgba(0, 0, 0, .3); }
 
-	/* ---------- 参观卡（唯一主行动） ---------- */
-	.visit-card {
-		margin: $sp-5 $gutter 0;
+	/* 圆点指示器：当前项拉长（参考图版式） */
+	.dots { display: flex; justify-content: center; align-items: center; gap: 10rpx; margin-top: $sp-3; }
+	.dot { width: 10rpx; height: 10rpx; border-radius: 50%; background: rgba(118, 45, 37, .22); transition: all .2s; }
+	.dot.on { width: 26rpx; border-radius: 6rpx; background: $red; }
+
+	/* ---------- 双列快捷入口 ---------- */
+	.quick-row { display: flex; margin: $sp-4 $gutter 0; }
+	.quick { flex: 1; padding: 0 $sp-3; text-align: center; }
+	.q-line { display: flex; align-items: center; justify-content: center; gap: 10rpx; }
+	.q-dot { width: 10rpx; height: 10rpx; border-radius: 50%; background: $red2; }
+	.q-title { font-size: $fs-section; font-weight: 600; color: $ink; letter-spacing: 1rpx; }
+	.q-sub { display: block; font-size: $fs-caption; color: $muted; margin-top: 8rpx; }
+
+	/* ---------- 一大两小宫格 ---------- */
+	.mosaic { display: flex; gap: $sp-3; margin: $sp-4 $gutter 0; }
+	.ms-main {
+		flex: 1; min-width: 0; height: 360rpx; box-sizing: border-box;
+		border-radius: $r-card; padding: $sp-5;
+		display: flex; flex-direction: column; justify-content: flex-end;
+		background: $grad-ink; color: $cream;
+	}
+	.mm-kicker { font-size: 16rpx; letter-spacing: 3rpx; color: #e8c99a; display: block; }
+	.mm-title { font-size: 44rpx; font-weight: 600; letter-spacing: 4rpx; margin-top: 10rpx; }
+	.mm-sub {
+		display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+		overflow: hidden; font-size: $fs-caption; color: $cream-2; line-height: 1.6; margin-top: 10rpx;
+	}
+	.mm-bar { height: 8rpx; background: rgba(255, 245, 232, .22); border-radius: $r-pill; margin-top: $sp-4; overflow: hidden; }
+	.mm-fill { height: 100%; background: #e8c99a; }
+	.mm-num { display: block; font-size: $fs-caption; color: $cream-2; margin-top: 10rpx; }
+
+	.ms-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: $sp-3; }
+	.ms-card {
+		flex: 1; box-sizing: border-box; padding: $sp-4;
 		background: $paper2; border: 1rpx solid $line; border-radius: $r-card;
-		padding: $sp-5;
+		display: flex; align-items: center; gap: $sp-3;
 	}
-	.vc-head { display: flex; justify-content: space-between; align-items: baseline; gap: $sp-2; }
-	.vc-title { font-size: $fs-section; font-weight: 600; color: $ink; }
-	.vc-num { font-size: $fs-meta; color: $red; font-weight: 600; flex-shrink: 0; }
-	.vc-hint {
-		display: block; margin-top: $sp-1; font-size: $fs-meta; color: $muted; line-height: 1.6;
-		overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-	}
-	.vc-bar { height: 10rpx; background: #e5d9c8; border-radius: $r-pill; margin-top: $sp-3; overflow: hidden; }
-	.vc-fill { height: 100%; background: $red2; }
+	.ms-icon { width: 64rpx; height: 64rpx; border-radius: $r-thumb; background: $paper; flex-shrink: 0; }
+	.ms-body { flex: 1; min-width: 0; }
+	.ms-name { display: block; font-size: $fs-item; font-weight: 600; color: $ink; }
+	.ms-sub { display: block; font-size: $fs-caption; color: $muted; margin-top: 4rpx; }
 
-	/* ---------- 内容主干：2×2 大宫格 ---------- */
-	.entry-primary {
-		margin: $sp-5 $gutter 0;
-		display: flex; flex-wrap: wrap; justify-content: space-between;
+	/* ---------- 底部四图标入口 ---------- */
+	.icon-row { display: flex; margin: $sp-6 $gutter 0; }
+	.ir-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: $sp-2; }
+	.ir-icon {
+		width: 104rpx; height: 104rpx; border-radius: 30rpx;
+		background: $paper2; border: 1rpx solid $line;
+		display: flex; align-items: center; justify-content: center;
 	}
-	.ep-item {
-		width: 333rpx; height: 200rpx; margin-bottom: $sp-3; padding: $sp-4;
-		box-sizing: border-box;
-		background: $paper2; border: 1rpx solid $line; border-radius: $r-card;
-		display: flex; flex-direction: column; justify-content: center;
-	}
-	.ep-icon {
-		width: 72rpx; height: 72rpx; border-radius: $r-input;
-		background: $paper; margin-bottom: $sp-2;
-	}
-	.ep-name { display: block; font-size: $fs-item; font-weight: 600; color: $ink; }
-	.ep-sub { display: block; font-size: $fs-caption; color: $muted; margin-top: 4rpx; }
-
-	/* ---------- 次级内容：半宽横卡 ---------- */
-	.entry-secondary {
-		margin: $sp-2 $gutter 0;
-		display: flex; justify-content: space-between;
-	}
-	.es-card {
-		width: 333rpx; height: 140rpx; box-sizing: border-box;
-		padding: $sp-4; gap: $sp-3;
-		background: $paper2; border: 1rpx solid $line; border-radius: $r-card;
-		display: flex; align-items: center;
-	}
-	.es-icon { width: 64rpx; height: 64rpx; border-radius: $r-thumb; background: $paper; flex-shrink: 0; }
-	.es-body { flex: 1; min-width: 0; }
-	.es-name { display: block; font-size: $fs-item; font-weight: 600; color: $ink; }
-	.es-sub { display: block; font-size: $fs-caption; color: $muted; margin-top: 4rpx; }
-
-	/* ---------- 工具入口：文字胶囊 ---------- */
-	.entry-minor {
-		margin: $sp-4 $gutter 0;
-		display: flex; gap: $sp-2;
-	}
-	.em-pill {
-		flex: 1; text-align: center; padding: $sp-3 0;
-		background: $paper2; border: 1rpx solid $line; border-radius: $r-pill;
-		font-size: $fs-meta; color: $muted;
-	}
+	.ir-img { width: 56rpx; height: 56rpx; }
+	.ir-label { font-size: $fs-caption; color: $text-2; }
 
 	/* ---------- 关于展馆 ---------- */
 	.about { margin: $sp-6 $gutter 0; padding: $sp-5; background: $paper3; border-radius: $r-card; }
