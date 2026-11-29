@@ -1,13 +1,16 @@
 <template>
 	<view class="page">
+		<page-head title="参观进度" sub="按正章统计，序章不计入" compact />
+
 		<view class="summary">
 			<text class="sum-num">{{ completedMain }} / {{ totalMain }} 章</text>
-			<text class="sum-label">参观进度（序章不计入）</text>
+			<text class="sum-label">已完成正章 / 已发布正章</text>
 		</view>
 
-		<view class="ch-item" v-for="(item, idx) in list" :key="item.chapterId" @click="goRead(item, idx)">
+		<view class="ch-item" v-for="(item, idx) in list" :key="item.chapterId" hover-class="press"
+			:hover-stay-time="80" @click="goRead(item)">
 			<view class="ch-badge" :class="item.completed ? 'done' : ''">
-				<text>{{ item.completed ? '✓' : (item.chapterType === 0 ? '序' : idx) }}</text>
+				<text>{{ item.completed ? '✓' : (item.chapterType === 0 ? '序' : chapterOrder(idx)) }}</text>
 			</view>
 			<view class="ch-info">
 				<text class="ch-title">{{ item.title }}</text>
@@ -18,9 +21,7 @@
 			<text class="ch-arrow">›</text>
 		</view>
 
-		<view class="empty" v-if="loaded && list.length === 0">
-			<text class="empty-text">暂无已发布章节</text>
-		</view>
+		<empty-state v-if="loaded && list.length === 0" text="暂无已发布章节" />
 	</view>
 </template>
 
@@ -29,6 +30,7 @@
 	import { onShow } from '@dcloudio/uni-app';
 	import { api } from '../../utils/api.js';
 	import { anonymousId } from '../../utils/visitor.js';
+	import { chapterOrderAt } from '../../utils/chapter.js';
 
 	const list = ref([]);
 	const loaded = ref(false);
@@ -44,8 +46,13 @@
 		loaded.value = true;
 	}
 
+	// 正章序号：与云展馆共用同一口径（utils/chapter.js），序章不占号
+	function chapterOrder(idx) {
+		return chapterOrderAt(list.value, idx);
+	}
+
 	/** 从上次位置继续（5.6）：带 lastNodeId 定位到节点 */
-	function goRead(item, idx) {
+	function goRead(item) {
 		const url = '/pages/chapter/chapter?id=' + item.chapterId +
 			(item.lastNodeId ? '&nodeId=' + item.lastNodeId : '');
 		uni.navigateTo({ url });
@@ -75,6 +82,4 @@
 	.ch-title { display: block; font-size: 28rpx; font-weight: 600; }
 	.ch-sub { display: block; font-size: 21rpx; color: $muted; margin-top: 6rpx; }
 	.ch-arrow { color: #a58b6e; font-size: 34rpx; }
-	.empty { text-align: center; padding: 140rpx 0; }
-	.empty-text { color: $muted; font-size: 24rpx; }
 </style>

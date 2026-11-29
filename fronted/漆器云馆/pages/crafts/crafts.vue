@@ -1,17 +1,18 @@
 <template>
 	<view class="page">
-		<view class="craft-item" v-for="c in list" :key="c.id" @click="goDetail(c.id)">
+		<page-head title="漆艺工艺" sub="查看材料、工序与适用范围" compact />
+
+		<view class="craft-item" v-for="c in list" :key="c.id" hover-class="press" :hover-stay-time="80"
+			@click="goDetail(c.id)">
 			<view class="ci-badge"><text>工</text></view>
 			<view class="ci-info">
 				<text class="ci-name">{{ c.name }}</text>
-				<text class="ci-overview">{{ c.overview || '查看该项工艺的介绍与工序' }}</text>
+				<text class="ci-overview">{{ toPlainText(c.overview) || '查看该项工艺的介绍与工序' }}</text>
 			</view>
 			<text class="ci-arrow">›</text>
 		</view>
 
-		<view class="empty" v-if="loaded && list.length === 0">
-			<text class="empty-text">暂无已发布工艺</text>
-		</view>
+		<empty-state v-if="loaded && list.length === 0" text="暂无已发布工艺" />
 	</view>
 </template>
 
@@ -19,6 +20,7 @@
 	import { ref } from 'vue';
 	import { onShow } from '@dcloudio/uni-app';
 	import { api } from '../../utils/api.js';
+	import { toPlainText } from '../../utils/term.js';
 
 	const list = ref([]);
 	const loaded = ref(false);
@@ -38,23 +40,21 @@
 </script>
 
 <style lang="scss" scoped>
-	.page { padding: 24rpx 32rpx 50rpx; }
+	.page { padding: $sp-5 $gutter $sp-8; }
 	.craft-item {
-		display: flex; align-items: center; gap: 22rpx; background: $paper2;
-		border: 1rpx solid $line; border-radius: 18rpx; padding: 26rpx; margin-bottom: 20rpx;
+		display: flex; align-items: center; gap: $sp-5; background: $card-bg;
+		border: $card-border; border-radius: $r-card; padding: $sp-5; margin-bottom: $gap-v;
 	}
 	.ci-badge {
-		width: 80rpx; height: 80rpx; border-radius: 22rpx; display: grid; place-items: center;
-		background: radial-gradient(ellipse at 70% 30%, #a75c42, #351b1b); color: #e8c99a; font-size: 34rpx;
-		flex-shrink: 0;
+		width: 80rpx; height: 80rpx; border-radius: $r-card; flex-shrink: 0;
+		display: flex; align-items: center; justify-content: center;
+		background: $grad-red; color: #e8c99a; font-size: $fs-title;
 	}
 	.ci-info { flex: 1; overflow: hidden; }
-	.ci-name { display: block; font-size: 29rpx; font-weight: 600; }
+	.ci-name { display: block; font-size: $fs-item; font-weight: 600; color: $ink; }
 	.ci-overview {
-		display: block; font-size: 22rpx; color: $muted; margin-top: 8rpx;
+		display: block; font-size: $fs-meta; color: $muted; margin-top: $sp-1;
 		overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 	}
-	.ci-arrow { color: #a58b6e; font-size: 34rpx; }
-	.empty { text-align: center; padding: 140rpx 0; }
-	.empty-text { color: $muted; font-size: 24rpx; }
+	.ci-arrow { color: $gold-deep; font-size: 34rpx; }
 </style>

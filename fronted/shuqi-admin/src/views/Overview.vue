@@ -1,8 +1,8 @@
 <template>
   <div>
     <!-- 总览卡片（ADM-02） -->
-    <el-row :gutter="16">
-      <el-col :span="6" v-for="card in cards" :key="card.label">
+    <el-row :gutter="16" class="stat-row">
+      <el-col :xs="12" :sm="8" :md="6" :lg="4" :xl="3" v-for="card in cards" :key="card.label">
         <el-card shadow="never" class="stat-card">
           <div class="stat-num">{{ card.value }}</div>
           <div class="stat-label">{{ card.label }}</div>
@@ -58,6 +58,9 @@
 </script>
 
 <style scoped>
-  /* 统计卡样式统一在 styles/admin.scss */
-  .block { margin-top: 8px; }
+  /* 统计卡样式统一在 styles/admin.css */
+  .block { margin-top: var(--sp-2); }
+  /* gutter 只给水平间距，换行后需补行距；卡片自身不再留底边距 */
+  .stat-row .el-col { margin-bottom: var(--sp-4); }
+  .stat-row .el-col > .stat-card { margin-bottom: 0; height: 100%; }
 </style>

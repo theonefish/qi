@@ -86,3 +86,59 @@ $gold: #b58a4a;
 $line: #e6dccd;
 
 $green: #5f765e;
+
+/* ================= 布局重构 Token（方案 v2 · 阶段 0） ================= */
+/* 本段只新增变量，不改动上方既有定义；未被引用的变量不产生任何输出。 */
+
+/* 间距 */
+$gutter: 32rpx;        /* 页面左右留白，全站唯一值 */
+$gap: 22rpx;           /* 网格列间距 */
+$gap-v: 20rpx;         /* 列表卡片纵向间距 */
+$section-gap: 32rpx;   /* 详情页区块间距 */
+$sp-1: 8rpx;
+$sp-2: 12rpx;
+$sp-3: 16rpx;
+$sp-4: 20rpx;
+$sp-5: 24rpx;
+$sp-6: 32rpx;
+$sp-7: 40rpx;
+$sp-8: 48rpx;
+
+/* 圆角 */
+$r-thumb: 12rpx;
+$r-input: 16rpx;
+$r-card: 20rpx;
+$r-hero: 24rpx;
+$r-pill: 999rpx;
+
+/* 字号（9 档） */
+$fs-kicker: 18rpx;     /* 英文小标 */
+$fs-caption: 20rpx;    /* 来源脚注、时间 */
+$fs-meta: 22rpx;       /* 副标题、元信息 */
+$fs-body: 26rpx;       /* 正文 */
+$fs-item: 28rpx;       /* 列表条目标题 */
+$fs-section: 30rpx;    /* 区块标题 */
+$fs-title: 40rpx;      /* 页面主标题、详情名称 */
+$fs-display: 56rpx;    /* 进度大数字 */
+$fs-hero: 64rpx;       /* 首页主视觉标题 */
+
+/* 卡片与媒体 */
+$card-bg: $paper2;
+$card-border: 1rpx solid $line;
+$card-pad: 24rpx;
+$thumb-w: 132rpx;
+$thumb-h: 120rpx;
+$list-hero: 520rpx;    /* 详情主图高度 */
+$btn-h: 88rpx;         /* 主按钮高度 */
+
+/* 补齐散落的硬编码色 */
+$paper3: #eee6da;      /* 下沉块背景 */
+$text-2: #655d54;      /* 正文灰 */
+$gold-deep: #8d6a35;   /* 金色标签文字 */
+$line-soft: #e5d8c7;   /* 关联卡边框 */
+$cream: #fbf0dd;       /* 深底主文字 */
+$cream-2: #d9c1a0;     /* 深底次级文字 */
+
+/* 渐变（收敛 3 个变体为 1 个；chapter/index 主视觉豁免，保留原值） */
+$grad-ink: linear-gradient(135deg, #3b2924, #754337);
+$grad-red: radial-gradient(ellipse at 70% 30%, #a75c42, #351b1b);

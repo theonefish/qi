@@ -2,19 +2,21 @@ package com.example.qi.module.media.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.qi.common.BusinessException;
 import com.example.qi.module.media.entity.MediaAsset;
 import com.example.qi.module.media.mapper.MediaAssetMapper;
 import com.example.qi.storage.FileStorageService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
 /**
- * 媒体资源服务（ADM-08）：上传保存元数据、分页查询。
- * TODO 被引用资源删除保护（7.8）在章节/纹饰模块完成后补全引用检查。
+ * 媒体资源服务（ADM-08）：上传保存元数据、分页查询、重命名与删除。
  */
 @Service
 @RequiredArgsConstructor
@@ -26,6 +28,7 @@ public class MediaService {
 
     private final MediaAssetMapper mediaAssetMapper;
     private final FileStorageService fileStorageService;
+    private final JdbcTemplate jdbcTemplate;
 
     public MediaAsset upload(MultipartFile file, String name, String source, String authorizationNote) {
         String url = fileStorageService.store(file);
@@ -50,6 +53,72 @@ public class MediaService {
 
     public MediaAsset getById(Long id) {
         return mediaAssetMapper.selectById(id);
+    }
+
+    /**
+     * 重命名媒体资源。只改展示名称，不动磁盘文件，因此不会影响已经引用该图片的内容。
+     */
+    public MediaAsset rename(Long id, String name) {
+        if (name == null || name.isBlank()) {
+            throw new BusinessException("名称不能为空");
+        }
+        String trimmed = name.trim();
+        if (trimmed.length() > 100) {
+            throw new BusinessException("名称不能超过 100 个字符");
+        }
+        MediaAsset asset = mediaAssetMapper.selectById(id);
+        if (asset == null) {
+            throw new BusinessException(404, "媒体资源不存在");
+        }
+        asset.setName(trimmed);
+        mediaAssetMapper.updateById(asset);
+        return asset;
+    }
+
+    /**
+     * 删除媒体资源。先做全库引用检查，若仍被藏品、章节、纹饰等内容的图片字段或富文本引用，
+     * 则拒绝删除，避免详情页出现坏图；确认无引用后再删除数据库记录和磁盘文件。
+     */
+    public void delete(Long id) {
+        MediaAsset asset = mediaAssetMapper.selectById(id);
+        if (asset == null) {
+            throw new BusinessException(404, "媒体资源不存在");
+        }
+        if (isReferenced(asset.getUrl())) {
+            throw new BusinessException("该资源正在被内容引用，请先在相关内容中移除后再删除");
+        }
+        mediaAssetMapper.deleteById(id);
+        fileStorageService.deleteByUrl(asset.getUrl());
+    }
+
+    /**
+     * 全库引用检查：扫描所有字符/文本字段是否包含该文件地址（富文本里的 img 也能覆盖）。
+     * 表名、列名取自 information_schema，不来自用户输入；文件地址用参数占位符传入。
+     */
+    private boolean isReferenced(String fileUrl) {
+        if (fileUrl == null || fileUrl.isBlank()) {
+            return false;
+        }
+        String like = "%" + fileUrl + "%";
+        List<String[]> columns = jdbcTemplate.query(
+                "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS "
+                        + "WHERE TABLE_SCHEMA = DATABASE() "
+                        + "AND DATA_TYPE IN ('varchar', 'char', 'text', 'mediumtext', 'longtext')",
+                (rs, rowNum) -> new String[]{rs.getString(1), rs.getString(2)});
+        for (String[] column : columns) {
+            String table = column[0];
+            String col = column[1];
+            // 跳过媒体表自身的地址列，否则会永远判定为“被引用”
+            if ("media_asset".equalsIgnoreCase(table) && "url".equalsIgnoreCase(col)) {
+                continue;
+            }
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM `" + table + "` WHERE `" + col + "` LIKE ?", Integer.class, like);
+            if (count != null && count > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String extractFileName(MultipartFile file) {

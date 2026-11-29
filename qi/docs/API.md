@@ -249,6 +249,8 @@ Chapter 字段：`id, title, subtitle, coverUrl, summary, chapterType, sortOrder
 | GET | /app/inheritors/{id} | - | `{ inheritor, works: [{ id, name, mainImageUrl }], crafts: [{ id, name }] }`（代表作品与擅长技艺，仅有效目标） |
 | GET | /app/terms | query：ids=1,2,3 | List：`{ id, name, definition, source }`（仅已发布；正文 [[term:ID]] 标记解析后批量调用） |
 | GET | /app/motifs | - | List：`{ id, name, imageUrl, culturalExplain, source }`（仅已发布；纹饰主题页，FR 补充） |
+| POST | /app/feedback | body `{ anonymousId, content*, contact? }` | id（content 去空白后 10-1000 字，contact 选填 ≤100；FR-12 补充） |
+| GET | /app/feedback | query：anonymousId | List：`{ id, content, contact, reply, status(0 待处理/1 已回复), createTime }`（该访客的反馈与回复，时间倒序） |
 
 ### 8.1 访客接口（/app/visitor，匿名；anonymousId = 前端本地生成并长期保存的 UUID）
 
@@ -340,3 +342,73 @@ Chapter 字段：`id, title, subtitle, coverUrl, summary, chapterType, sortOrder
 3. 本地演示环境不上线：小程序开发工具需开启"不校验合法域名"；正式上线前的域名/HTTPS/隐私指引清单见主文档 10.5。
 4. 所有错误 `msg` 已按可直接展示的中文文案返回，前端 Toast 直接用即可。
 5. 接口有增改时同步更新本文件；可用 `/v3/api-docs` 导出 JSON 生成最新版核对。
+
+## 13. 意见反馈（FR-12 补充）
+
+管理端（/admin/feedbacks，需登录）与小程序端（/app/feedback，匿名）见下；数据表 feedback（升级脚本 upgrade-20261121-feedback.sql，全新环境直接执行最新 init.sql）。
+
+### 13.1 管理端（/admin/feedbacks）
+
+| 方法 | 路径 | 请求 | 响应 data |
+| --- | --- | --- | --- |
+| GET | /admin/feedbacks | query：pageNum、pageSize、status（0 待处理/1 已回复）、keyword（内容模糊） | PageResult\<Feedback\>（待处理排前，其余按时间倒序） |
+| POST | /admin/feedbacks/{id}/reply | body `{ "reply": "1-500 字回复" }` | -（回复后状态置为已回复，回复内容展示在小程序该访客的反馈记录中） |
+| DELETE | /admin/feedbacks/{id} | - | -（物理删除） |
+
+Feedback 字段：`id, anonymousId, contact, content, reply, status, createTime, updateTime`。
+
+### 13.2 小程序端（/app/feedback）
+
+| 方法 | 路径 | 请求 | 响应 data |
+| --- | --- | --- | --- |
+| POST | /app/feedback | body `{ anonymousId*, content*（10-1000 字）, contact?（≤100 选填） }` | id |
+| GET | /app/feedback | query：anonymousId | List：`{ id, content, contact, reply, status, createTime }`（该访客的反馈与回复，时间倒序；不返回 anonymousId） |
+
+页面：小程序「我的 → 意见反馈」（表单 + 我的反馈列表），后台「意见反馈」菜单分页处理。
+
+## 14. 文创商品（FR-13 / ADM-15）
+
+数据表 `product_category`（类别字典）与 `cultural_product`（商品）；升级脚本 `upgrade-20261126-cultural-product.sql`，全新环境直接执行最新 `init.sql`。商品只承载图文展示与购买引导，不含库存、订单、支付、物流与售后。
+
+### 14.1 小程序端（/app/products，匿名，仅已发布）
+
+| 方法 | 路径 | 请求 | 响应 data |
+| --- | --- | --- | --- |
+| GET | /app/products | query：pageNum（默认 1）、pageSize（默认 10）、categoryId（选填） | PageResult\<CulturalProduct\>，只返回列表字段（id/categoryId/name/brief/mainImageUrl/displayPrice/sortOrder），按 sortOrder 升序、创建时间倒序 |
+| GET | /app/products/{id} | - | `{ product: AppProductView, relations: RelationCard[] }`；商品不存在或已下架返回 code=404 |
+| GET | /app/products/categories | - | List\<ProductCategory\>，只含实际存在已发布商品的类别 |
+
+AppProductView：`id, categoryId, categoryName, name, brief, description, mainImageUrl, images（string[]）, displayPrice, purchaseUrl, contact, imageAuthNote, sortOrder`。
+RelationCard：`targetType（chapter / craft / artifact）, targetId, name, image`，仅返回目标已发布的关联。
+
+### 14.2 管理端（/admin/products，需登录）
+
+| 方法 | 路径 | 请求 | 响应 data |
+| --- | --- | --- | --- |
+| GET | /admin/products | query：pageNum、pageSize、categoryId、name、status（0 草稿/1 已发布/2 已下架） | PageResult\<CulturalProduct\> |
+| GET | /admin/products/{id} | - | `{ product, categoryName, images（string[]）, relations }` |
+| POST | /admin/products | body ProductSaveRequest | id（新建为草稿） |
+| PUT | /admin/products/{id} | body ProductSaveRequest | id |
+| PUT | /admin/products/{id}/relations | body `{ "targets": [{ "targetType": "artifact", "targetId": 1 }] }` | -（可关联藏品/工艺/章节，选填） |
+| POST | /admin/products/{id}/publish | body `{ "modifySummary": "本次修改说明" }` | PublishRecord（记录类型 content、对象类型 product） |
+| POST | /admin/products/{id}/off-shelf | - | - |
+| GET | /admin/products/{id}/publish-records | - | List\<PublishRecord\> |
+| GET | /admin/products/publish-records | query：pageNum、pageSize、objectType、keyword | PageResult\<PublishRecord\> |
+
+ProductSaveRequest：`categoryId*, name*, brief, description, mainImageUrl*, images（string[]）, displayPrice, purchaseUrl, contact, imageAuthNote*, sortOrder`。
+`images` 在库中以逗号分隔保存，接口出入参均为数组。
+
+### 14.3 发布校验
+
+名称、类别、主图、图片来源与授权说明必填；`brief` 与 `description` 至少一个非空；`purchaseUrl` 与 `contact` 至少一个非空；配置了 `purchaseUrl` 时必须以 `http://` 或 `https://` 开头。
+
+草稿阶段主图与来源授权可以为空，便于先存草稿、后补资料；发布时仍会校验这两项必填（5.2）。
+
+### 14.4 类别字典（/admin/product-categories，需登录）
+
+| 方法 | 路径 | 请求 | 响应 data |
+| --- | --- | --- | --- |
+| GET | /admin/product-categories | - | List\<ProductCategory\> |
+| POST | /admin/product-categories | body `{ "name": "类别名" }` | id |
+
+初始类别：漆器摆件、文房用具、首饰配饰、日用器皿。

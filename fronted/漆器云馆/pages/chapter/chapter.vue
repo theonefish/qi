@@ -55,7 +55,7 @@
 				<template v-if="n.nodeType === 'BRANCH'">
 					<view class="branch-card">
 						<text class="branch-kicker">MAKE A CHOICE</text>
-						<text class="branch-q">{{ n.content || '请选择你想走的路线' }}</text>
+						<text class="branch-q">{{ toPlainText(n.content) || '请选择你想走的路线' }}</text>
 						<view class="branch-btns" v-if="chosen[n.id] === undefined">
 							<view class="branch-btn" v-for="c in n.choices" :key="c.id" @click="choose(n, c)">{{ c.label }}</view>
 						</view>
@@ -66,14 +66,9 @@
 					</view>
 				</template>
 
-				<!-- 图文节点：富文本 HTML 与术语混排（rich-text 渲染片段，术语可点击） -->
-				<template v-else-if="n.nodeType === 'TEXT'">
-					<template v-for="(seg, si) in richSegments(n)" :key="si">
-						<rich-text v-if="seg.type === 'html'" class="rich-block" :nodes="seg.html"></rich-text>
-						<view v-else class="para">
-							<text class="term" @click="openTerm(seg.id)">{{ seg.label }}</text>
-						</view>
-					</template>
+				<!-- 图文节点：富文本与术语混排，术语与正文同行显示，点击弹释义 -->
+								<template v-else-if="n.nodeType === 'TEXT'">
+					<rich-terms :text="n.contentHtml" :term-map="termMap" @term="openTerm" class="rich-block" />
 				</template>
 
 				<!-- 时间轴节点 -->
@@ -82,7 +77,7 @@
 						<view class="timeline-item" v-for="ev in n.events" :key="ev.id">
 							<text class="tl-time">{{ ev.eventTime }}</text>
 							<text class="tl-title">{{ ev.title }}</text>
-							<rich-text class="tl-desc" v-if="ev.description" :nodes="toRichHtml(ev.description)"></rich-text>
+							<rich-terms class="tl-desc" v-if="ev.description" :text="ev.description" :term-map="termMap" @term="openTerm" />
 						</view>
 					</view>
 				</template>
@@ -91,7 +86,7 @@
 				<template v-else-if="n.nodeType === 'QUOTE'">
 					<view class="quote-card">
 						<text class="quote-mark">“</text>
-						<text class="quote-text">{{ n.quoteText }}</text>
+						<text class="quote-text">{{ toPlainText(n.quoteText) }}</text>
 						<view class="quote-person">
 							<image v-if="n.inheritorPhotoUrl" :src="full(n.inheritorPhotoUrl)" class="avatar" mode="aspectFill" />
 							<view v-else class="avatar avatar-fallback"><text class="avatar-char">匠</text></view>
@@ -120,7 +115,7 @@
 					</view>
 					<view class="note" v-if="n.content">
 						<text class="note-strong">适用范围：</text>
-						<text>{{ n.content }}</text>
+						<text>{{ toPlainText(n.content) }}</text>
 					</view>
 				</template>
 			</view>
@@ -154,7 +149,10 @@
 				<button class="complete-btn" :disabled="completed" @click="onComplete">
 					{{ completed ? '本章已完成' : '完成本章' }}
 				</button>
-				<text class="next-hint" v-if="nextChapter" @click="goNext">下一章 · {{ nextChapter.title }}</text>
+				<view class="chapter-nav" v-if="prevChapter || nextChapter">
+					<text class="nav-hint" v-if="prevChapter" @click="goPrev">‹ 上一章 · {{ prevChapter.title }}</text>
+					<text class="nav-hint nav-next" v-if="nextChapter" @click="goNext">下一章 · {{ nextChapter.title }} ›</text>
+				</view>
 				<text class="next-hint" v-else>你已完成本次参观 · 可回到云展馆重读</text>
 			</view>
 		</view>
@@ -185,11 +183,11 @@
 </template>
 
 <script setup>
-	import { ref, computed, nextTick } from 'vue';
+	import { ref, computed, nextTick, reactive } from 'vue';
 	import { onLoad, onShow, onPageScroll } from '@dcloudio/uni-app';
-	import { api, fullUrl, full } from '../../utils/api.js';
+	import { api, full } from '../../utils/api.js';
 	import { anonymousId, report } from '../../utils/visitor.js';
-	import { collectTermIds, prepareRichHtml, splitRichByTerms, toRichHtml } from '../../utils/term.js';
+	import { collectTermIds, toPlainText, toRichHtml } from '../../utils/term.js';
 
 	// back_main（7.11）：从关联详情页返回章节主线时上报（§3 补实现）
 	let backFromRelation = false;
@@ -198,7 +196,7 @@
 	const chapter = ref(null);
 	const nodes = ref([]);
 	const relations = ref([]);
-	const termMap = {};
+	const termMap = reactive({});
 	const termPopup = ref(null);
 
 	const currentNodeId = ref(null);
@@ -212,6 +210,7 @@
 	const expanded = ref({});
 	const completed = ref(false);
 	const nextChapter = ref(null);
+	const prevChapter = ref(null);
 	let loaded = false;
 
 	// ---- 分支叙事（设计稿 §10.1）：抉择选择 + 活跃路径渲染 ----
@@ -285,16 +284,6 @@
 		return String.fromCharCode(65 + (i % 26));
 	}
 
-	/** TEXT 富文本：按术语标记切分为 HTML 片段与可点击术语（术语名来自批量释义） */
-	function richSegments(n) {
-		const html = prepareRichHtml(n.contentHtml || '');
-		return splitRichByTerms(html).map((seg) =>
-			seg.type === 'term'
-				? { type: 'term', id: seg.id, label: termMap[seg.id] ? termMap[seg.id].name : '术语' }
-				: seg
-		);
-	}
-
 	function typeLabel(t) {
 		return { artifact: '关联藏品', craft: '关联工艺', inheritor: '关联人物' }[t] || '关联内容';
 	}
@@ -344,6 +333,7 @@
 			completed.value = !!(self && self.completed);
 			const idx = (progress || []).findIndex((p) => p.chapterId === Number(chapterId.value));
 			nextChapter.value = idx >= 0 && idx < progress.length - 1 ? progress[idx + 1] : null;
+			prevChapter.value = idx > 0 ? progress[idx - 1] : null;
 			// 断点续读还原分支选择（§10.3：choicePath = [{"n":分支id,"c":选项id}]）
 			if (self && self.choicePath) {
 				try {
@@ -543,6 +533,11 @@
 		uni.redirectTo({ url: '/pages/chapter/chapter?id=' + nextChapter.value.chapterId });
 	}
 
+	function goPrev() {
+		if (!prevChapter.value) return;
+		uni.redirectTo({ url: '/pages/chapter/chapter?id=' + prevChapter.value.chapterId });
+	}
+
 	onLoad((options) => {
 		windowHeight = (uni.getSystemInfoSync().windowHeight) || 600;
 		// 参数缺失/非法（如旧链接 ?id=undefined）时按无参处理，回退到第一个已发布章节
@@ -588,20 +583,20 @@
 	}
 	.node-nav-inner { display: flex; gap: 14rpx; }
 	.chip {
-		display: inline-block; border: 1rpx solid #ddd0be; color: #786b5f; border-radius: 40rpx;
+		display: inline-block; border: 1rpx solid #ddd0be; color: #786b5f; border-radius: $r-pill;
 		padding: 10rpx 24rpx; font-size: 22rpx; background: transparent;
 	}
 	.chip.active { background: $red; border-color: $red; color: #fff5e8; }
 	.chip-toggle { border-style: dashed; }
 
-	/* 分支抉择卡片（分支叙事 §10.4，风格呼应口述卡片） */
+	/* 分支抉择卡片（分支叙事 §10.4，风格呼应口述卡片）——渐变属特例，保留暖一档 */
 	.branch-card {
-		border-radius: 22rpx; background: linear-gradient(135deg, #4a2c23, #8a5030);
-		padding: 36rpx; color: #fbf0dd; margin: 24rpx 0;
+		border-radius: $r-card; background: linear-gradient(135deg, #4a2c23, #8a5030);
+		padding: 36rpx; color: $cream; margin: 24rpx 0;
 	}
 	.branch-kicker { font-size: 16rpx; letter-spacing: 3rpx; color: #e8c99a; display: block; }
 	.branch-q { display: block; font-size: 30rpx; line-height: 1.8; margin: 14rpx 0 6rpx; }
-	.branch-btn { border: 1rpx solid #e8c99a; border-radius: 44rpx; padding: 20rpx;
+	.branch-btn { border: 1rpx solid #e8c99a; border-radius: $r-pill; padding: 20rpx;
 		text-align: center; font-size: 28rpx; margin-top: 18rpx; }
 	.branch-btn:active { background: rgba(232, 201, 154, .18); }
 	.branch-chosen { display: flex; align-items: center; gap: 20rpx; margin-top: 10rpx;
@@ -612,8 +607,8 @@
 	/* 「浏览全部」时未走分支的灰显内容 */
 	.node-section.ghost { opacity: .45; }
 	.ghost-badge { margin-bottom: -8rpx; }
-	.gb-text { font-size: 20rpx; color: #a07b4d; border: 1rpx solid #d8c4a8;
-		border-radius: 20rpx; padding: 4rpx 16rpx; }
+	.gb-text { font-size: 20rpx; color: $gold-deep; border: 1rpx solid #d8c4a8;
+		border-radius: $r-pill; padding: 4rpx 16rpx; }
 
 	.content { padding: 0 40rpx 30rpx; }
 	.node-section { padding: 46rpx 4rpx 40rpx; border-bottom: 1rpx solid $line; }
@@ -623,9 +618,9 @@
 	.node-title { display: block; font-size: 36rpx; font-weight: 600; }
 	.node-sub { display: block; font-size: 22rpx; color: $muted; margin-top: 6rpx; }
 
-	.photo-card { border-radius: 16rpx; overflow: hidden; background: #e8dfd2; margin: 24rpx 0; }
+	.photo-card { border-radius: $r-input; overflow: hidden; background: #e8dfd2; margin: 24rpx 0; }
 	.photo-img { display: block; width: 100%; }
-	.photo-caption { padding: 14rpx 20rpx; font-size: 20rpx; color: #85796b; background: #eee6da; display: block; }
+	.photo-caption { padding: 14rpx 20rpx; font-size: 20rpx; color: #85796b; background: $paper3; display: block; }
 
 	.para { margin: 16rpx 0; }
 	.para text { font-size: 26rpx; line-height: 2; color: #645b52; }
@@ -643,8 +638,8 @@
 	.tl-desc { display: block; font-size: 24rpx; color: #6c6258; margin-top: 8rpx; line-height: 1.9; }
 
 	.quote-card {
-		border-radius: 22rpx; background: linear-gradient(135deg, #3b2924, #754337);
-		padding: 36rpx; color: #fbf0dd; margin: 24rpx 0;
+		border-radius: $r-card; background: $grad-ink;
+		padding: 36rpx; color: $cream; margin: 24rpx 0;
 	}
 	.quote-mark { font-family: Georgia, serif; font-size: 64rpx; color: #d0ad77; line-height: 1; }
 	.quote-text { display: block; font-size: 30rpx; line-height: 1.9; letter-spacing: 1rpx; margin-top: 6rpx; }
@@ -689,7 +684,7 @@
 	.r-name { font-size: 28rpx; font-weight: 600; display: block; margin-top: 6rpx; }
 	.relation-arrow { color: #a58b6e; font-size: 36rpx; }
 
-	.finish { margin: 30rpx 0 0; padding: 40rpx 30rpx; text-align: center; background: #eee5d8; border-radius: 22rpx; }
+	.finish { margin: 30rpx 0 0; padding: 40rpx 30rpx; text-align: center; background: $paper3; border-radius: $r-card; }
 	.finish-mark {
 		width: 80rpx; height: 80rpx; border-radius: 50%; border: 1rpx solid $gold; color: #94703e;
 		display: grid; place-items: center; margin: 0 auto 16rpx;
@@ -703,6 +698,12 @@
 	}
 	.complete-btn[disabled] { opacity: .6; color: #fff5e9; background: $red; }
 	.next-hint { display: block; font-size: 22rpx; color: #8d7860; margin-top: 22rpx; }
+	.chapter-nav { display: flex; justify-content: space-between; align-items: center; margin-top: 22rpx; }
+	.nav-hint {
+		display: block; font-size: 22rpx; color: #8d7860; max-width: 48%;
+		overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+	}
+	.nav-next { text-align: right; }
 
 	.bottom-space { height: 140rpx; }
 	.bottom-bar {

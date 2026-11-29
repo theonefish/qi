@@ -31,6 +31,8 @@ public class DataInitializer implements ApplicationRunner {
         admin.setUsername("admin");
         admin.setPassword(new BCryptPasswordEncoder().encode("admin123"));
         admin.setDisplayName("管理员");
+        // 首个账号默认超级管理员，否则初始化后无人能维护其他账号
+        admin.setRole(1);
         adminUserMapper.insert(admin);
         log.info("已初始化默认管理员账号 admin / admin123，正式使用前请修改密码");
     }

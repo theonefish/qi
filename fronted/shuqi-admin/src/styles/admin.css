@@ -3,34 +3,131 @@
    各页面只保留页面特有样式；共享类一律从此处引用
    ========================================================== */
 :root {
-  --paper: #f6f1e8;
-  --paper2: #fffdf8;
-  --ink: #28231f;
-  --muted: #81776d;
-  --red: #762d25;
-  --red2: #9c4939;
-  --gold: #b58a4a;
-  --line: #e6dccd;
-  --green: #5f765e;
+  /* 品牌色板（与小程序 uni.scss 同口径） */
+  --paper: #f6f1e8; --paper2: #fffdf8; --paper3: #faf5ec;
+  --ink: #28231f; --ink-2: #4a423b; --muted: #81776d;
+  --red: #762d25; --red2: #9c4939; --gold: #b58a4a;
+  --line: #e6dccd; --line-soft: #efe6d8; --green: #5f765e;
+
+  /* 间距统一取 4 的倍数 */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+
+  /* 暖调阴影与统一缓动 */
+  --shadow-sm: 0 1px 2px rgba(60, 40, 25, .04);
+  --shadow-md: 0 4px 16px rgba(60, 40, 25, .07);
+  --shadow-lg: 0 12px 32px rgba(60, 40, 25, .12);
+  --ease: cubic-bezier(.4, 0, .2, 1);
+  --t-fast: .15s var(--ease);
+  --t-base: .22s var(--ease);
+
+  /* 布局尺寸 */
+  --aside-w: 232px; --header-h: 64px; --main-pad: 24px;
+
+  /* Element Plus 主题：主色改为漆红，派生色按与白/黑混合手工计算 */
+  --el-color-primary: #762d25;
+  --el-color-primary-light-3: #9f6c66;
+  --el-color-primary-light-5: #ba9692;
+  --el-color-primary-light-7: #d6c0be;
+  --el-color-primary-light-8: #e4d5d3;
+  --el-color-primary-light-9: #f1eae9;
+  --el-color-primary-dark-2: #5e241e;
+  --el-color-success: #5f765e;
+  --el-color-success-light-3: #8f9e8e;
+  --el-color-success-light-5: #afbab0;
+  --el-color-success-light-7: #cfd5cf;
+  --el-color-success-light-8: #dfe3df;
+  --el-color-success-light-9: #eff1ef;
+  --el-color-success-dark-2: #4c5e4b;
+  --el-color-warning: #b58a4a;
+  --el-color-warning-light-3: #cba775;
+  --el-color-warning-light-5: #dac4a5;
+  --el-color-warning-light-7: #e9e0d2;
+  --el-color-warning-light-8: #f0eae1;
+  --el-color-warning-light-9: #f8f3ed;
+  --el-color-warning-dark-2: #916e3b;
+  --el-color-danger: #a33a2c;
+  --el-color-danger-light-3: #bf756b;
+  --el-color-danger-light-5: #d19d95;
+  --el-color-danger-light-7: #e3c4c0;
+  --el-color-danger-light-8: #eddad7;
+  --el-color-danger-light-9: #f6eceb;
+  --el-color-danger-dark-2: #822e23;
+  --el-color-info: #81776d;
+  --el-color-info-light-3: #a6a099;
+  --el-color-info-light-5: #c0bbb6;
+  --el-color-info-light-7: #dad7d3;
+  --el-color-info-light-8: #e6e4e2;
+  --el-color-info-light-9: #f2f1f0;
+  --el-color-info-dark-2: #675f57;
+  --el-text-color-primary: #28231f;
+  --el-text-color-regular: #4a423b;
+  --el-text-color-secondary: #81776d;
+  --el-text-color-placeholder: #a89c90;
+  --el-border-color: #e0d4c3;
+  --el-border-color-light: #e6dccd;
+  --el-border-color-lighter: #efe6d8;
+  --el-border-color-extra-light: #f5eee3;
+  --el-bg-color: #fffdf8;
+  --el-bg-color-page: #f6f1e8;
+  --el-bg-color-overlay: #fffdf8;
+  --el-fill-color-blank: #fffdf8;
+  --el-fill-color-light: #faf5ec;
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --el-font-family: "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  --el-box-shadow-light: 0 4px 16px rgba(60, 40, 25, .07);
+}
+
+/* ---------- 全局基线 ---------- */
+html, body, #app { height: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--el-font-family);
+  -webkit-font-smoothing: antialiased;
 }
 
 /* ---------- 列表页筛选条（统一：卡片体横向排布） ---------- */
-.filter-bar { margin-bottom: 16px; }
+.filter-bar { margin-bottom: var(--sp-4); }
 .filter-bar .el-card__body {
   display: flex;
-  gap: 12px;
+  gap: var(--sp-3);
   flex-wrap: wrap;
   align-items: center;
+  padding: var(--sp-4) var(--sp-5);
+}
+@media (max-width: 900px) {
+  .filter-bar .el-card__body > * { flex: 1 1 160px; }
+  .filter-bar .el-card__body > .el-button { flex: 0 0 auto; }
 }
 
 /* ---------- 卡片与提示 ---------- */
-.block { margin-bottom: 16px; }
-.hint { font-size: 12px; color: #81776d; }
+.block { margin-bottom: var(--sp-4); }
+.hint { font-size: 12px; color: var(--muted); }
 
 /* ---------- 数据总览统计卡 ---------- */
-.stat-card { text-align: center; margin-bottom: 16px; }
-.stat-num { font-size: 28px; font-weight: 600; color: var(--red); }
-.stat-label { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.stat-card {
+  text-align: center;
+  margin-bottom: var(--sp-4);
+  border-radius: var(--r-md);
+  transition: transform var(--t-base), box-shadow var(--t-base), border-color var(--t-base);
+}
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--el-color-primary-light-7);
+}
+.stat-num {
+  font-size: 30px;
+  font-weight: 600;
+  color: var(--red);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.stat-label { font-size: 13px; color: var(--muted); margin-top: var(--sp-2); }
 
 /* ---------- 详情页金色小标题（藏品/传承人） ---------- */
 .s-title {
@@ -45,8 +142,68 @@
 }
 .rich { display: block; }
 
+/* ---------- 页面工具栏（卡片头部左标题右操作） ---------- */
+.page-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.page-toolbar__title { font-weight: 600; color: var(--ink); }
+.page-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
 /* ---------- 表格通用 ---------- */
-.el-table { font-size: 13px; }
+.el-table {
+  font-size: 13px;
+  --el-table-border-color: var(--line-soft);
+  --el-table-header-bg-color: var(--paper3);
+  --el-table-header-text-color: var(--ink-2);
+  --el-table-row-hover-bg-color: var(--el-color-primary-light-9);
+}
+.el-table th.el-table__cell { font-weight: 600; letter-spacing: .3px; }
+.el-table .el-table__cell { padding: 10px 0; }
+.el-table .el-button.is-link { padding: 4px 5px; font-size: 13px; margin-left: 0; }
+.el-table .el-button.is-link + .el-button.is-link { margin-left: 2px; }
+
+/* ---------- 分页 ---------- */
+.el-pagination { margin-top: var(--sp-4); justify-content: flex-end; }
+.el-pagination.is-background .el-pager li {
+  border-radius: var(--r-sm);
+  transition: background-color var(--t-fast), color var(--t-fast);
+}
+
+/* ---------- 按钮：统一圆角 + 悬停/按下反馈 ---------- */
+.el-button {
+  border-radius: var(--r-sm);
+  transition: background-color var(--t-fast), border-color var(--t-fast),
+    color var(--t-fast), box-shadow var(--t-fast), transform var(--t-fast);
+}
+.el-button:not(.is-link):not(.is-text):active { transform: translateY(1px); }
+.el-button--primary:not(.is-plain):not(.is-link) { box-shadow: var(--shadow-sm); }
+.el-button--primary:not(.is-plain):not(.is-link):hover { box-shadow: var(--shadow-md); }
+
+/* ---------- 卡片 / 输入 / 弹窗 ---------- */
+.el-card {
+  border-radius: var(--r-md);
+  border-color: var(--line);
+  transition: box-shadow var(--t-base), border-color var(--t-base);
+}
+.el-input__wrapper, .el-textarea__inner, .el-select__wrapper {
+  border-radius: var(--r-sm);
+  transition: box-shadow var(--t-fast);
+}
+.el-dialog { border-radius: var(--r-lg); }
+.el-dialog__header { padding-bottom: var(--sp-3); border-bottom: 1px solid var(--line-soft); }
+
+/* ---------- 卡片头部：标题 + 操作组统一可换行（兜底编辑页内联 flex） ---------- */
+.el-card__header > div { flex-wrap: wrap; gap: var(--sp-2); }
+.el-card__header > div > div { flex-wrap: wrap; gap: var(--sp-2); }
 
 /* ---------- 编辑页手机预览通用区块（各页可覆盖） ---------- */
 .pv-section { padding: 16px 24px; }
@@ -85,3 +242,18 @@
 }
 .pv-rel-name { font-size: 12px; color: var(--ink); }
 .pv-source { padding: 16px 24px; font-size: 10px; color: #9b8c7c; line-height: 1.8; }
+
+/* ---------- 编辑页「表单 15 + 预览 9」在 1200px 以下堆叠 ---------- */
+@media (max-width: 1200px) {
+  .el-row:has(> .el-col-15) > .el-col-15,
+  .el-row:has(> .el-col-15) > .el-col-9 { flex: 0 0 100%; max-width: 100%; }
+}
+
+/* ---------- 尊重系统「减少动态效果」偏好 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

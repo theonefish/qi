@@ -15,11 +15,16 @@ public class WebConfig implements WebMvcConfigurer {
     @Value("${file.storage-dir}")
     private String storageDir;
 
-    /** 后台 Vue 前端开发服务器跨域（10.2）；上线前按实际域名收紧 */
+    /**
+     * 后台 Vue 前端开发服务器跨域（10.2）。
+     * 开发期用 allowedOriginPatterns("*")，便于同一局域网用 IP 或手机访问 Vite 服务调试
+     * （固定写死 localhost 时，用局域网 IP 打开会因预检 403 报“网络连接失败”）。
+     * 上线前务必改为具体域名，避免任意站点携带凭证访问后台接口。
+     */
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/**")
-                .allowedOrigins("http://localhost:5173", "http://127.0.0.1:5173")
+                .allowedOriginPatterns("*")
                 .allowedMethods("*")
                 .allowedHeaders("*")
                 .allowCredentials(true);

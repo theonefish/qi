@@ -10,7 +10,6 @@
               <span>章节信息</span>
               <div style="display: flex; gap: 10px">
                 <el-button size="small" @click="$router.push('/chapters')">返回列表</el-button>
-                <el-button size="small" type="primary" plain @click="$router.push(`/chapters/${chapterId}/flow`)">分支编排</el-button>
                 <el-button size="small" @click="recordsVisible = true">发布记录</el-button>
                 <el-button size="small" type="info" plain @click="openRelations">关联管理</el-button>
                 <el-button size="small" type="warning" @click="publishDialog = true">发布章节</el-button>
@@ -85,24 +84,50 @@
                   placeholder="如：你想先看哪条路线？（小程序按钮卡片上方提示语）" />
               </el-form-item>
               <el-form-item label="选项">
-                <span class="hint">选项与连线请在「分支编排」页维护（保存此处不会改动已配置的选项）</span>
+                <div style="width: 100%">
+                  <el-table :data="nodeForm.choices" size="small" class="choice-table">
+                    <el-table-column label="按钮文案" min-width="150">
+                      <template #default="{ row }">
+                        <el-input v-model="row.label" maxlength="50" placeholder="如：去制胎坊" />
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="目标节点" min-width="200">
+                      <template #default="{ row }">
+                        <el-select v-model="row.targetNodeId" filterable placeholder="选择本章节节点"
+                          style="width: 100%">
+                          <el-option v-for="n in targetOptions" :key="n.id" :value="n.id"
+                            :label="`#${n.sortOrder} ${n.title}（${typeLabel(n.nodeType)}）`" />
+                        </el-select>
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="操作" width="110">
+                      <template #default="{ $index }">
+                        <el-button link type="info" :disabled="$index === 0"
+                          @click="moveChoice($index, -1)">上移</el-button>
+                        <el-button link type="danger"
+                          @click="nodeForm.choices.splice($index, 1)">删除</el-button>
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                  <el-button size="small" class="choice-add" @click="addChoice">添加选项</el-button>
+                  <div class="hint">每个选项即小程序上的一个按钮；至少两个选项才能发布</div>
+                </div>
               </el-form-item>
             </template>
 
             <template v-if="nodeForm.nodeType === 'TEXT'">
-              <el-form-item label="插入术语">
-                <el-select v-model="selectedTermId" filterable placeholder="选择术语，在光标处插入标记"
-                  style="width: 340px" @change="insertTerm">
-                  <el-option v-for="t in termsForInsert" :key="t.id" :value="t.id"
-                    :label="`[[term:${t.id}]] ${t.name}`" />
-                </el-select>
-                <span class="hint">标记 [[term:ID]] 在小程序中显示为可点击的术语词</span>
-              </el-form-item>
               <el-form-item label="正文">
-                <div class="editor-shell">
-                  <Toolbar class="editor-toolbar" :editor="editorRef" :default-config="toolbarConfig" />
-                  <Editor class="editor-content" v-model="valueHtml" :default-config="editorConfig"
-                    @on-created="onEditorCreated" />
+                <div class="editor-wrap">
+                  <div class="editor-extra">
+                    <el-button size="small" type="primary" plain @click="openTermPicker">标记术语</el-button>
+                    <el-button size="small" plain @click="openMediaPicker">从媒体库插入图片</el-button>
+                    <span class="hint">选中正文里的词再点「标记术语」可直接替换；图片可拖入或 Ctrl+V 粘贴</span>
+                  </div>
+                  <div class="editor-shell" @click="onEditorAreaClick">
+                    <Toolbar class="editor-toolbar" :editor="editorRef" :default-config="toolbarConfig" />
+                    <Editor class="editor-content" style="height: 460px; overflow-y: hidden;"
+                      v-model="valueHtml" :default-config="editorConfig" @on-created="onEditorCreated" />
+                  </div>
                 </div>
               </el-form-item>
             </template>
@@ -159,6 +184,15 @@
               </el-form-item>
             </template>
 
+            <el-form-item label="流向目标" v-if="nodeForm.nodeType !== 'BRANCH'">
+              <el-select v-model="nodeForm.nextNodeId" clearable filterable
+                placeholder="默认：按节点顺序自动连到下一个" style="width: 100%">
+                <el-option v-for="n in targetOptions" :key="n.id" :value="n.id"
+                  :label="`#${n.sortOrder} ${n.title}（${typeLabel(n.nodeType)}）`" />
+              </el-select>
+              <div class="hint">留空即按列表顺序串成主线；指定后该节点会跳过顺序链直接指向目标</div>
+            </el-form-item>
+
             <el-form-item label="资料来源">
               <el-input v-model="nodeForm.source" />
             </el-form-item>
@@ -167,33 +201,50 @@
           <el-button @click="backToChapterMode">取消</el-button>
         </el-card>
 
-        <!-- 节点列表 -->
+        <!-- 剧情结构（主线 + 分支缩进） -->
         <el-card shadow="never" class="block" v-if="nodeMode === 'chapter'">
           <template #header>
-            <div style="display: flex; justify-content: space-between; align-items: center">
-              <span>叙事节点（{{ nodes.length }} 个，按顺序在小程序中自上而下展示）</span>
-              <el-button size="small" type="danger" plain @click="openNodeDialog(null)">新增节点</el-button>
+            <div class="st-head">
+              <span>剧情结构（{{ nodes.length }} 个节点）</span>
+              <div>
+                <el-button size="small" type="warning" plain @click="openBranchWizard">添加分支</el-button>
+                <el-button size="small" type="danger" plain @click="openNodeDialog(null)">新增节点</el-button>
+              </div>
             </div>
           </template>
-          <el-table :data="nodes" size="small">
-            <el-table-column prop="sortOrder" label="顺序" width="70" />
-            <el-table-column label="类型" width="110">
-              <template #default="{ row }">
-                <el-tag size="small">{{ typeLabel(row.nodeType) }}</el-tag>
+
+          <el-alert v-if="storyIssues.length" type="warning" :closable="false" show-icon class="st-alert">
+            <div v-for="(msg, i) in storyIssues" :key="i">{{ msg }}</div>
+          </el-alert>
+
+          <div class="story-tree">
+            <div v-for="row in storyRows" :key="row.key" class="st-row" :class="'st-d' + row.depth">
+              <template v-if="row.type === 'node'">
+                <span class="st-seq">{{ row.node.sortOrder }}</span>
+                <el-tag size="small" :type="row.node.nodeType === 'BRANCH' ? 'warning' : 'info'">
+                  {{ typeLabel(row.node.nodeType) }}
+                </el-tag>
+                <span class="st-title">{{ row.node.title }}</span>
+                <span class="st-ops">
+                  <el-button link type="primary" @click="openNodeDialog(row.node)">编辑</el-button>
+                  <template v-if="row.depth === 0">
+                    <el-button link type="info" @click="moveNode(row.node, 'up')">上移</el-button>
+                    <el-button link type="info" @click="moveNode(row.node, 'down')">下移</el-button>
+                  </template>
+                  <el-button link type="danger" @click="removeNode(row.node)">删除</el-button>
+                </span>
               </template>
-            </el-table-column>
-            <el-table-column prop="title" label="标题" min-width="160" />
-            <el-table-column label="操作" width="290" fixed="right">
-              <template #default="{ row }">
-                <el-button link type="primary" @click="openNodeDialog(row)">编辑</el-button>
-                <el-button link type="warning" v-if="row.nodeType === 'BRANCH'"
-                  @click="$router.push(`/chapters/${chapterId}/flow`)">编排</el-button>
-                <el-button link type="info" @click="moveNode(row, 'up')">上移</el-button>
-                <el-button link type="info" @click="moveNode(row, 'down')">下移</el-button>
-                <el-button link type="danger" @click="removeNode(row)">删除</el-button>
+              <template v-else-if="row.type === 'choice'">
+                <span class="st-choice">▸ 选项「{{ row.label }}」</span>
+                <span class="st-arrow" v-if="row.target">→ #{{ row.target.sortOrder }} {{ row.target.title }}</span>
+                <span class="st-arrow missing" v-else>→ 目标节点已不存在</span>
               </template>
-            </el-table-column>
-          </el-table>
+              <template v-else>
+                <span class="st-empty">这个分支还没有选项，点分支卡片的「编辑」添加</span>
+              </template>
+            </div>
+            <div v-if="!storyRows.length" class="st-empty-all">还没有叙事节点，先点「新增节点」</div>
+          </div>
         </el-card>
       </el-col>
 
@@ -314,6 +365,100 @@
       </template>
     </el-dialog>
 
+    <!-- 添加分支向导 -->
+    <el-dialog v-model="branchVisible" title="添加分支剧情" width="640px">
+      <el-form label-width="92px">
+        <el-form-item label="分叉位置">
+          <el-select v-model="branchForm.anchorId" clearable filterable placeholder="章节开头（不选即从头分叉）"
+            style="width: 100%">
+            <el-option v-for="n in nodes" :key="n.id" :value="n.id"
+              :label="`#${n.sortOrder} ${n.title}（${typeLabel(n.nodeType)}）`" />
+          </el-select>
+          <div class="hint">选一个节点，表示这段之后开始分叉；系统会自动把该节点接到分支点上</div>
+        </el-form-item>
+        <el-form-item label="分支标题">
+          <el-input v-model="branchForm.title" maxlength="50" placeholder="如：你的参观路线" />
+        </el-form-item>
+        <el-form-item label="引导文案">
+          <el-input v-model="branchForm.content" type="textarea" :rows="2"
+            placeholder="如：你想先看哪条路线？（小程序按钮上方的提示语）" />
+        </el-form-item>
+        <el-form-item label="汇合点">
+          <el-select v-model="branchForm.mergeNodeId" clearable filterable
+            placeholder="不自动汇合（各路线自行结束）" style="width: 100%">
+            <el-option v-for="n in branchMergeOptions" :key="n.id" :value="n.id"
+              :label="`#${n.sortOrder} ${n.title}（${typeLabel(n.nodeType)}）`" />
+          </el-select>
+          <div class="hint">选一个节点，系统会把每条路线的末尾节点自动接到它上面，形成「殊途同归」</div>
+        </el-form-item>
+        <el-form-item label="分支选项">
+          <div style="width: 100%">
+            <div v-for="(c, i) in branchForm.choices" :key="i" class="wz-choice">
+              <el-input v-model="c.label" maxlength="50" placeholder="按钮文案，如：去制胎坊" style="width: 210px" />
+              <el-select v-model="c.targetNodeId" filterable placeholder="点击后进入的节点" style="width: 240px">
+                <el-option v-for="n in branchTargetOptions" :key="n.id" :value="n.id"
+                  :label="`#${n.sortOrder} ${n.title}（${typeLabel(n.nodeType)}）`" />
+              </el-select>
+              <el-button link type="danger" :disabled="branchForm.choices.length <= 2"
+                @click="branchForm.choices.splice(i, 1)">删除</el-button>
+            </div>
+            <el-button size="small" @click="addBranchChoice">添加选项</el-button>
+            <div class="hint">每个选项就是小程序上的一个按钮，至少两个</div>
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="branchVisible = false">取消</el-button>
+        <el-button type="primary" :loading="branchSaving" @click="submitBranch">创建分支</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 术语插入：搜索 + 释义预览，选中正文词语可直接替换 -->
+    <TermPickerDialog v-model="termPickerVisible" :selection-text="selectedText" @pick="applyTerm" />
+
+    <!-- 点击正文中的图片：调整宽度、对齐与说明 -->
+    <el-dialog v-model="imgEditorVisible" title="调整图片" width="480px">
+      <el-form label-width="76px">
+        <el-form-item label="宽度">
+          <el-slider v-model="imgForm.width" :min="20" :max="100" :step="5" show-input
+            :show-input-controls="false" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="对齐">
+          <el-radio-group v-model="imgForm.align">
+            <el-radio-button value="left">左</el-radio-button>
+            <el-radio-button value="center">中</el-radio-button>
+            <el-radio-button value="right">右</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="说明文字">
+          <el-input v-model="imgForm.alt" maxlength="80" placeholder="图片替代文字，可留空" />
+        </el-form-item>
+      </el-form>
+      <div class="img-preview-box">
+        <span class="img-preview-tip">效果预览</span>
+        <img :src="currentImgSrc" alt="" :style="{ width: imgForm.width + '%' }" />
+      </div>
+      <template #footer>
+        <el-button type="danger" plain @click="removeCurrentImg">删除图片</el-button>
+        <el-button @click="imgEditorVisible = false">取消</el-button>
+        <el-button type="primary" @click="applyImgEdit">应用</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 从媒体库选择图片插入正文 -->
+    <el-dialog v-model="mediaPickVisible" title="从媒体库选择图片" width="760px">
+      <div v-if="mediaList.length" class="mp-grid">
+        <div v-for="m in mediaList" :key="m.id" class="mp-item" @click="insertMedia(m)">
+          <img :src="fullUrl(m.url)" alt="" />
+          <span class="mp-name">{{ m.name }}</span>
+        </div>
+      </div>
+      <el-empty v-else description="媒体库暂无图片，请先在「媒体资源」上传" />
+      <template #footer>
+        <el-button @click="mediaPickVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 发布 -->
     <el-dialog v-model="publishDialog" title="发布章节" width="480px">
       <el-input v-model="publishSummary" type="textarea" :rows="3" placeholder="修改内容说明（必填）" />
@@ -347,6 +492,7 @@
   import { fullUrl } from '../api/http'
   import { splitRichByTerms } from '../utils/preview-shared.js'
   import PhonePreview from '../components/PhonePreview.vue'
+  import TermPickerDialog from '../components/TermPickerDialog.vue'
 
   const route = useRoute()
   const router = useRouter()
@@ -355,7 +501,9 @@
   const chapter = ref(null)
   const chapterForm = reactive({ id: null, title: '', subtitle: '', coverUrl: '', summary: '', chapterType: 1, sortOrder: null })
   const nodes = ref([])
-  const nodeDetails = {}
+  // 必须是响应式对象：剧情树与预览都从这里读节点详情（含分支选项），
+  // 普通对象在异步回填后不会触发视图更新
+  const nodeDetails = reactive({})
   const saving = ref(false)
   const publishing = ref(false)
 
@@ -363,8 +511,186 @@
   const nodeForm = reactive({
     id: null, nodeType: 'TEXT', title: '', subtitle: '', content: '', source: '',
     media: [], eventIds: [], inheritorId: null, quoteText: '', quoteSource: '',
-    authorizationNote: '', craftId: null, craftStepIds: []
+    authorizationNote: '', craftId: null, craftStepIds: [],
+    // 结构字段：后端 update 为显式 set，不回传会被清空，编辑前必须先记下原值
+    nextNodeId: null, flowPos: null,
+    // 分支选项（BRANCH 专用），由节点表单直接维护
+    choices: []
   })
+
+  /** 节点表单实例：saveNode 里要用它触发校验，模板 ref="nodeFormRef" 必须对应声明 */
+  const nodeFormRef = ref(null)
+
+  /** 选项是否已成功回显：未回显时不提交 choices，避免把已有选项误清空 */
+  let choicesLoaded = false
+
+  /** 流向/选项可选的目标节点：本章节节点，排除自身 */
+  const targetOptions = computed(() => nodes.value.filter((n) => n.id !== nodeForm.id))
+
+  // ---------------- 剧情结构（主线 + 分支缩进展示） ----------------
+
+  /** 取某节点的选项（来自节点详情缓存） */
+  function choicesOf(nodeId) {
+    const d = nodeDetails[nodeId]
+    return (d && d.choices) || []
+  }
+
+  /** 有效后继：显式流向优先，否则按排序链的下一个（与发布校验口径一致） */
+  function effectiveNextOf(sorted) {
+    const map = {}
+    sorted.forEach((n, i) => {
+      map[n.id] = n.nextNodeId != null ? n.nextNodeId : (sorted[i + 1] ? sorted[i + 1].id : null)
+    })
+    return map
+  }
+
+  /**
+   * 剧情树行数据：主线顺序展示，分支点展开为「选项 → 该路节点」。
+   * 沿选项路径收集节点时，遇到汇合点（入度≥2）或已展示节点就停止，避免重复展开。
+   */
+  const storyRows = computed(() => {
+    const sorted = [...nodes.value].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+    if (!sorted.length) return []
+    const byId = Object.fromEntries(sorted.map((n) => [n.id, n]))
+    const next = effectiveNextOf(sorted)
+
+    // 入度：用于识别汇合点
+    const inDeg = {}
+    sorted.forEach((n) => {
+      if (n.nodeType !== 'BRANCH' && next[n.id] != null) inDeg[next[n.id]] = (inDeg[next[n.id]] || 0) + 1
+    })
+    sorted.forEach((n) => {
+      choicesOf(n.id).forEach((c) => {
+        inDeg[c.targetNodeId] = (inDeg[c.targetNodeId] || 0) + 1
+      })
+    })
+
+    const rows = []
+    const consumed = new Set()
+
+    /** 从某条选项的目标出发，沿链收集节点，遇到汇合点/已展示/成环即停 */
+    function collectPath(startId) {
+      const path = []
+      const seen = new Set()
+      let cur = startId
+      while (cur != null && byId[cur] && !seen.has(cur)) {
+        seen.add(cur)
+        // 起点自身无论入度多少都要显示；后续遇到汇合点交给主循环
+        if (path.length > 0 && (inDeg[cur] || 0) >= 2) break
+        if (consumed.has(cur)) break
+        const node = byId[cur]
+        consumed.add(cur)
+        path.push(node)
+        if (node.nodeType === 'BRANCH') break // 嵌套分支暂不展开
+        cur = next[cur]
+      }
+      return path
+    }
+
+    sorted.forEach((n) => {
+      if (consumed.has(n.id)) return
+      if (n.nodeType === 'BRANCH') {
+        consumed.add(n.id)
+        rows.push({ key: 'n' + n.id, type: 'node', node: n, depth: 0 })
+        const choices = choicesOf(n.id)
+        if (!choices.length) {
+          rows.push({ key: 'e' + n.id, type: 'empty', depth: 1 })
+        }
+        choices.forEach((c, idx) => {
+          const target = byId[c.targetNodeId]
+          rows.push({ key: `c${n.id}-${idx}`, type: 'choice', label: c.label, target, depth: 1 })
+          collectPath(c.targetNodeId).forEach((p) => {
+            rows.push({ key: `p${n.id}-${idx}-${p.id}`, type: 'node', node: p, depth: 2 })
+          })
+        })
+      } else {
+        consumed.add(n.id)
+        rows.push({ key: 'n' + n.id, type: 'node', node: n, depth: 0 })
+      }
+    })
+    return rows
+  })
+
+  /** 结构提示：只报能直接定位、能当场修的问题 */
+  const storyIssues = computed(() => {
+    const list = []
+    nodes.value.forEach((n) => {
+      if (n.nodeType !== 'BRANCH') return
+      const cs = choicesOf(n.id)
+      if (cs.length < 2) list.push(`分支「${n.title}」只有 ${cs.length} 个选项，发布至少需要 2 个`)
+      const seen = new Set()
+      cs.forEach((c) => {
+        if (seen.has(c.targetNodeId)) list.push(`分支「${n.title}」有多个选项指向同一节点，请合并`)
+        seen.add(c.targetNodeId)
+      })
+    })
+    return list
+  })
+
+  // ---------------- 添加分支向导 ----------------
+
+  const branchVisible = ref(false)
+  const branchSaving = ref(false)
+  const branchForm = reactive({ anchorId: null, title: '分支抉择', content: '', mergeNodeId: null, choices: [] })
+  const branchTargetOptions = computed(() => nodes.value)
+  // 汇合点不能与分叉位置相同，直接排除，少一次试错
+  const branchMergeOptions = computed(() => nodes.value.filter((n) => n.id !== branchForm.anchorId))
+
+  function openBranchWizard() {
+    const last = nodes.value[nodes.value.length - 1]
+    branchForm.anchorId = last ? last.id : null
+    branchForm.title = '分支抉择'
+    branchForm.content = ''
+    branchForm.mergeNodeId = null
+    branchForm.choices = [
+      { label: '', targetNodeId: null },
+      { label: '', targetNodeId: null }
+    ]
+    branchVisible.value = true
+  }
+
+  function addBranchChoice() {
+    branchForm.choices.push({ label: '', targetNodeId: null })
+  }
+
+  /**
+   * 提交一键创建分支：服务端单事务完成建节点、建选项、接前序、自动汇合。
+   * 前端不再分多步调用，避免中途失败留下半成品。
+   */
+  async function submitBranch() {
+    if (!branchForm.title.trim()) {
+      ElMessage.warning('请填写分支标题')
+      return
+    }
+    const valid = branchForm.choices.filter((c) => c.label && c.targetNodeId)
+    if (valid.length < 2) {
+      ElMessage.warning('至少需要两个填好文案和目标节点的选项')
+      return
+    }
+    if (new Set(valid.map((c) => c.targetNodeId)).size !== valid.length) {
+      ElMessage.warning('多个选项指向同一节点，请合并')
+      return
+    }
+    branchSaving.value = true
+    try {
+      await chapterApi.createBranch(chapterId, {
+        anchorNodeId: branchForm.anchorId || null,
+        title: branchForm.title.trim(),
+        content: branchForm.content,
+        mergeNodeId: branchForm.mergeNodeId || null,
+        choices: valid.map((c) => ({ label: c.label, targetNodeId: c.targetNodeId }))
+      })
+      ElMessage.success(branchForm.mergeNodeId
+        ? '分支已创建，各路线末端已汇合到指定节点'
+        : '分支已创建，可在剧情树里继续完善各条路线')
+      branchVisible.value = false
+      await load()
+    } catch (e) {
+      /* 拦截器已提示 */
+    } finally {
+      branchSaving.value = false
+    }
+  }
 
   const editorRef = shallowRef()
   const valueHtml = ref('<p><br></p>')
@@ -376,9 +702,15 @@
         server: uploadConfig.action,
         fieldName: 'file',
         headers: uploadConfig.headers(),
+        // 限制类型与体积，避免选错文件后上传失败却不说明原因
+        allowedFileTypes: ['image/*'],
+        maxFileSize: 10 * 1024 * 1024,
+        onError(file, err, res) {
+          ElMessage.error((res && res.msg) || `图片「${file.name}」上传失败`)
+        },
         customInsert(res, insertFn) {
           if (res && res.code === 0 && res.data && res.data.url) {
-            insertFn('http://localhost:8080' + res.data.url, '', '')
+            insertFn(fullUrl(res.data.url), '', '')
           } else {
             ElMessage.error((res && res.msg) || '图片上传失败')
           }
@@ -394,7 +726,7 @@
     if (editor) editor.destroy()
   })
 
-  const selectedTermId = ref(null)
+  // 术语名称字典：右侧小程序预览需要把 [[term:ID]] 显示成术语名
   const termsForInsert = ref([])
   const mediaMap = {}
 
@@ -442,14 +774,14 @@
     Object.assign(chapterForm, detail.chapter)
     nodes.value = detail.nodes || []
     relationDraft.value = (detail.relations || []).map((r) => ({ targetType: r.targetType, targetId: r.targetId }))
-    // 拉取每个节点的扩展数据（术语/事件/口述/工序），供预览使用
-    for (const n of nodes.value) {
+    // 并行拉取每个节点的扩展数据（含分支选项），供剧情树与预览使用
+    await Promise.all(nodes.value.map(async (n) => {
       try {
         nodeDetails[n.id] = await nodeApi.detail(chapterId, n.id)
       } catch (e) {
         nodeDetails[n.id] = null
       }
-    }
+    }))
   }
 
   async function loadOptions() {
@@ -484,22 +816,37 @@
 
   // ---------------- 节点编辑（内联模式） ----------------
 
-  function openNodeDialog(row) {
+  async function openNodeDialog(row) {
     Object.assign(nodeForm, {
       id: null, nodeType: 'TEXT', title: '', subtitle: '', content: '', source: '',
       media: [], eventIds: [], inheritorId: null, quoteText: '', quoteSource: '',
-      authorizationNote: '', craftId: null, craftStepIds: []
+      authorizationNote: '', craftId: null, craftStepIds: [],
+      nextNodeId: null, flowPos: null,
+      choices: []
     })
+    choicesLoaded = false
     valueHtml.value = '<p><br></p>'
     craftSteps.value = []
     if (row) {
       nodeMode.value = 'node'
-      const d = nodeDetails[row.id]
+      // 缓存缺失时补拉一次详情，确保分支选项能正确回显（否则保存会把选项清空）
+      let d = nodeDetails[row.id]
+      if (!d) {
+        try {
+          d = await nodeApi.detail(chapterId, row.id)
+          nodeDetails[row.id] = d
+        } catch (e) {
+          d = null
+        }
+      }
       nodeForm.id = row.id
       nodeForm.nodeType = row.nodeType
       nodeForm.title = row.title
       nodeForm.subtitle = row.subtitle
       nodeForm.source = row.source
+      // 记录结构字段原值，保存时原样回传（防止显式 set 清空覆盖边与画布坐标）
+      nodeForm.nextNodeId = row.nextNodeId ?? null
+      nodeForm.flowPos = row.flowPos ?? null
       if (d && d.node) Object.assign(nodeForm, { content: d.node.content || '' })
       if (d && d.quote) {
         nodeForm.inheritorId = d.quote.inheritorId
@@ -518,6 +865,13 @@
           d && d.node ? d.node.content : row.content,
           d ? d.mediaRefs : []
         )
+      }
+      if (nodeForm.nodeType === 'BRANCH') {
+        choicesLoaded = !!(d && d.choices)
+        nodeForm.choices = ((d && d.choices) || []).map((c) => ({
+          label: c.label,
+          targetNodeId: c.targetNodeId
+        }))
       }
     } else {
       nodeMode.value = 'node'
@@ -547,19 +901,141 @@
     }
   }
 
-  function insertTerm(id) {
+  // ---- 术语插入：选中文字可直接替换为标记 ----
+  const termPickerVisible = ref(false)
+  const selectedText = ref('')
+
+  function openTermPicker() {
     if (!editorRef.value) {
       ElMessage.warning('请先等待编辑器初始化完成')
       return
     }
-    editorRef.value.insertText(`[[term:${id}]]`)
-    const term = termsForInsert.value.find((t) => t.id === id)
-    ElMessage.success(`已插入术语标记：${term ? term.name : id}`)
-    selectedTermId.value = null
+    selectedText.value = (editorRef.value.getSelectionText() || '').trim()
+    termPickerVisible.value = true
+  }
+
+  /** 插入术语标记：有选中文字时先删除，实现"选中原文→替换为术语" */
+  function applyTerm(term) {
+    const editor = editorRef.value
+    if (!editor) return
+    editor.restoreSelection()
+    if (selectedText.value) {
+      const stillSelected = (editor.getSelectionText() || '').trim()
+      if (stillSelected && typeof editor.deleteFragment === 'function') {
+        editor.deleteFragment()
+      }
+    }
+    editor.insertText(`[[term:${term.id}]]`)
+    ElMessage.success(`已插入术语「${term.name}」`)
+  }
+
+  // ---- 点击正文图片：调整宽度 / 对齐 / 说明 ----
+  const imgEditorVisible = ref(false)
+  const currentImgSrc = ref('')
+  const imgForm = reactive({ width: 100, align: 'left', alt: '' })
+  // 直接持有 DOM 元素而非响应式代理：操作的是编辑器里的真实节点
+  let currentImgEl = null
+
+  /** 编辑器区域事件委托：点到 img 就打开调整面板 */
+  function onEditorAreaClick(e) {
+    const el = e.target
+    if (!el || el.tagName !== 'IMG') return
+    currentImgEl = el
+    currentImgSrc.value = el.getAttribute('src') || ''
+    imgForm.width = parseFloat(el.style.width) || 100
+    imgForm.align = el.dataset.align || 'left'
+    imgForm.alt = el.getAttribute('alt') || ''
+    imgEditorVisible.value = true
+  }
+
+  /** 把宽度/对齐/说明写回图片节点，并把最新 HTML 同步给 v-model */
+  function applyImgToDom(img, width, align, alt) {
+    img.style.width = width + '%'
+    img.style.maxWidth = '100%'
+    img.style.height = 'auto'
+    img.style.display = 'block'
+    img.style.margin = align === 'center' ? '8px auto'
+      : align === 'right' ? '8px 0 8px auto' : '8px 0'
+    img.dataset.align = align
+    img.setAttribute('alt', alt || '')
+  }
+
+  function syncEditorHtml() {
+    if (editorRef.value) valueHtml.value = editorRef.value.getHtml()
+  }
+
+  function applyImgEdit() {
+    if (!currentImgEl) return
+    applyImgToDom(currentImgEl, imgForm.width, imgForm.align, imgForm.alt)
+    imgEditorVisible.value = false
+    syncEditorHtml()
+    ElMessage.success('图片已调整')
+  }
+
+  function removeCurrentImg() {
+    if (!currentImgEl) return
+    currentImgEl.remove()
+    currentImgEl = null
+    imgEditorVisible.value = false
+    syncEditorHtml()
+    ElMessage.success('图片已删除')
+  }
+
+  // ---- 从媒体库选图插入正文 ----
+  const mediaPickVisible = ref(false)
+  const mediaList = ref([])
+
+  /** 打开媒体库选图：只列图片类型，避免混入音视频 */
+  async function openMediaPicker() {
+    if (!editorRef.value) {
+      ElMessage.warning('请先等待编辑器初始化完成')
+      return
+    }
+    try {
+      const page = await mediaApi.page({ pageNum: 1, pageSize: 200 })
+      mediaList.value = (page.list || []).filter((m) => m.mediaType === 'image')
+    } catch (e) {
+      /* 拦截器已提示 */
+    }
+    mediaPickVisible.value = true
+  }
+
+  /** 把选中的媒体插入到当前光标处，限宽避免撑破正文宽度 */
+  function insertMedia(m) {
+    if (!editorRef.value) return
+    const url = fullUrl(m.url)
+    editorRef.value.dangerouslyInsertHtml(
+      `<img src="${url}" alt="${m.name || ''}" data-align="left" ` +
+      `style="max-width:100%;height:auto;display:block;margin:8px 0;" />`
+    )
+    mediaPickVisible.value = false
+    ElMessage.success('图片已插入正文')
+  }
+
+  function moveChoice(index, delta) {
+    const target = index + delta
+    const arr = nodeForm.choices
+    if (target < 0 || target >= arr.length) return
+    ;[arr[index], arr[target]] = [arr[target], arr[index]]
+    nodeForm.choices = [...arr]
+  }
+
+  function addChoice() {
+    // 用户手动加选项即视为已接管该字段，保存时允许提交 choices
+    choicesLoaded = true
+    nodeForm.choices.push({ label: '', targetNodeId: null })
   }
 
   async function saveNode() {
     await nodeFormRef.value.validate()
+    // 分支选项：文案与目标都要填，否则后端会拒绝保存
+    if (nodeForm.nodeType === 'BRANCH') {
+      const incomplete = nodeForm.choices.find((c) => !c.label || !c.targetNodeId)
+      if (incomplete) {
+        ElMessage.warning('每个选项的按钮文案与目标节点都要填写')
+        return
+      }
+    }
     saving.value = true
     try {
       const isText = nodeForm.nodeType === 'TEXT'
@@ -576,7 +1052,12 @@
         quoteSource: nodeForm.quoteSource,
         authorizationNote: nodeForm.authorizationNote,
         craftId: nodeForm.craftId,
-        craftStepIds: nodeForm.craftStepIds
+        craftStepIds: nodeForm.craftStepIds,
+        // 结构字段原样回传：后端 update 对 nextNodeId/flowPos 是显式 set，缺失会被清空
+        nextNodeId: nodeForm.nextNodeId ?? null,
+        flowPos: nodeForm.flowPos ?? null,
+        // 仅在选项已回显（或用户手动改过）时提交，避免误清空已有选项
+        choices: nodeForm.nodeType === 'BRANCH' && choicesLoaded ? nodeForm.choices : undefined
       }
       if (nodeForm.id) {
         await nodeApi.update(chapterId, nodeForm.id, payload)
@@ -784,14 +1265,60 @@
 <style scoped>
   .edit-page { }
   /* .block / .hint 统一在 styles/admin.scss */
+  .editor-wrap { width: 100%; }
+  .editor-extra { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
   .editor-shell {
     width: 100%; border: 1px solid #e6dccd; border-radius: 8px;
     overflow: hidden; background: #fff; z-index: 1;
   }
   .editor-toolbar { border-bottom: 1px solid #e6dccd; }
+  /* 正文区高度在 Editor 上以 inline style 设置（wangEditor 推荐做法），
+     这里只保证内部滚动容器撑满，避免只显示一条窄区 */
+  .editor-content :deep(.w-e-text-container) { height: 100% !important; }
+  .editor-content :deep(.w-e-scroll) { height: 100% !important; }
+  .mp-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
+    max-height: 460px; overflow-y: auto;
+  }
+  .mp-item {
+    border: 1px solid #eee0cb; border-radius: 8px; overflow: hidden; cursor: pointer;
+    background: #fffdf8; transition: all .15s;
+  }
+  .mp-item:hover { border-color: #a75c42; box-shadow: 0 2px 8px rgba(167, 92, 66, .18); }
+  .mp-item img { width: 100%; height: 110px; object-fit: cover; display: block; }
+  .mp-name {
+    display: block; padding: 6px 8px; font-size: 12px; color: #6b5b48;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .img-preview-box {
+    margin-top: 8px; padding: 12px; background: #faf7f1;
+    border: 1px dashed #e0d3bd; border-radius: 8px; text-align: center;
+  }
+  .img-preview-tip { display: block; font-size: 12px; color: #a08a70; margin-bottom: 8px; }
+  .img-preview-box img { max-width: 100%; height: auto; border-radius: 6px; display: block; margin: 0 auto; }
   :deep(.w-e-drop-panel),
   :deep(.w-e-modal),
   :deep(.w-e-select-list) { z-index: 4000 !important; }
+  .choice-table { width: 100%; }
+  .choice-add { margin-top: 8px; }
+
+  /* ---- 剧情树 ---- */
+  .st-head { display: flex; justify-content: space-between; align-items: center; }
+  .st-alert { margin-bottom: 12px; }
+  .story-tree { display: flex; flex-direction: column; gap: 4px; }
+  .st-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; font-size: 13px; }
+  .st-d0 { background: #fffdf8; border: 1px solid #f0e6d6; }
+  .st-d1 { margin-left: 26px; color: #8a6a42; }
+  .st-d2 { margin-left: 52px; border-left: 2px solid #eadcc6; }
+  .st-seq { width: 22px; text-align: center; color: #b18c5c; font-family: Georgia, serif; }
+  .st-title { flex: 1; color: #4a3a2c; font-weight: 600; }
+  .st-ops { display: flex; gap: 2px; }
+  .st-choice { color: #a85f1f; }
+  .st-arrow { color: #6b5b48; margin-left: 6px; }
+  .st-arrow.missing { color: #c0392b; }
+  .st-empty { color: #a08a70; font-style: italic; }
+  .st-empty-all { padding: 24px; text-align: center; color: #a08a70; }
+  .wz-choice { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 
   /* 手机预览框架样式统一在 PhonePreview 组件（iPhone 12 Pro 390×844） */
   .pv-hero {

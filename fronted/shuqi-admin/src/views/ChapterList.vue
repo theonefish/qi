@@ -33,7 +33,6 @@
         <el-table-column label="操作" width="320" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="goEdit(row)">编辑与节点</el-button>
-            <el-button link type="warning" @click="$router.push(`/chapters/${row.id}/flow`)">分支编排</el-button>
             <el-button link type="warning" @click="publish(row)">发布</el-button>
             <el-button link type="info" @click="openRecords(row)">记录</el-button>
             <el-button link type="danger" v-if="row.status === 1" @click="offShelf(row)">下架</el-button>
@@ -261,6 +260,5 @@
 </script>
 
 <style scoped>
-  .filter-bar { margin-bottom: 16px; }
-  .filter-bar :deep(.el-card__body) { display: flex; gap: 12px; flex-wrap: wrap; }
+  /* 筛选条样式统一在 styles/admin.css，此处不再重复定义 */
 </style>

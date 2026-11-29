@@ -13,7 +13,7 @@
 		<view class="grid">
 			<view class="card" v-for="a in list" :key="a.id" @click="goDetail(a.id)">
 				<view class="card-img-wrap">
-					<image v-if="a.mainImageUrl" :src="full(a.mainImageUrl)" mode="aspectFill" class="card-img" />
+					<image v-if="a.mainImageUrl" :src="full(a.mainImageUrl)" mode="aspectFill" class="card-img" lazy-load />
 					<view v-else class="card-img-fallback"><text>藏</text></view>
 				</view>
 				<view class="card-info">
@@ -24,17 +24,17 @@
 		</view>
 
 		<view class="list-end" v-if="list.length && finished"><text>已加载全部藏品</text></view>
-		<view class="empty" v-if="!loading && list.length === 0">
-			<text class="empty-text">{{ activeCategory ? '该分类下暂无藏品' : '暂无已发布藏品' }}</text>
-			<view class="empty-action" v-if="activeCategory" @click="switchCategory(null)"><text>清除筛选</text></view>
-		</view>
+		<empty-state v-if="!loading && list.length === 0"
+			:text="activeCategory ? '该分类下暂无藏品' : '暂无已发布藏品'"
+			:action-text="activeCategory ? '清除筛选' : ''"
+			@action="switchCategory(null)" />
 	</view>
 </template>
 
 <script setup>
 	import { ref } from 'vue';
 	import { onShow, onReachBottom } from '@dcloudio/uni-app';
-	import { api, fullUrl, full } from '../../utils/api.js';
+	import { api, full } from '../../utils/api.js';
 
 	const categories = ref([]);
 	const activeCategory = ref(null);
@@ -74,6 +74,8 @@
 			list.value = list.value.concat(page.list || []);
 			if (list.value.length >= (page.total || 0)) finished.value = true;
 			pageNum.value += 1;
+		} catch (e) {
+			// 请求失败已由 request 统一 toast；此处吞掉异常，避免滚动触底时产生未捕获的 Promise 拒绝
 		} finally {
 			loading.value = false;
 		}
@@ -132,38 +134,31 @@
 </script>
 
 <style lang="scss" scoped>
-	.page { padding-bottom: 40rpx; }
+	.page { padding-bottom: $sp-7; }
 	.cat-bar {
 		position: sticky; top: 0; z-index: 10; background: rgba(246, 241, 232, .97);
-		padding: 18rpx 30rpx; border-bottom: 1rpx solid $line; white-space: nowrap;
+		padding: $sp-3 $gutter; border-bottom: 1rpx solid $line; white-space: nowrap;
 	}
-	.cat-inner { display: flex; gap: 14rpx; }
+	.cat-inner { display: flex; gap: $sp-2; }
 	.cat-chip {
-		display: inline-block; border: 1rpx solid #ddd0be; color: #786b5f; border-radius: 40rpx;
-		padding: 10rpx 28rpx; font-size: 24rpx;
+		display: inline-block; border: 1rpx solid #ddd0be; color: #786b5f; border-radius: $r-pill;
+		padding: $sp-2 $sp-5; font-size: $fs-meta;
 	}
 	.cat-chip.active { background: $red; border-color: $red; color: #fff5e8; }
-	.grid { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 24rpx; }
+	.grid { display: flex; flex-wrap: wrap; justify-content: space-between; padding: $sp-6; }
 	.card {
-		/* 两列：750rpx 设计宽 - 左右内边距 48 = 702，单卡 340 + 列间 22（固定 rpx，
-		   避免 calc 混用 % 与 rpx 在部分微信基础库上失效导致通栏） */
-		width: 340rpx; background: $paper2; border: 1rpx solid $line;
-		border-radius: 18rpx; overflow: hidden; margin-bottom: 22rpx;
+		/* 两列：750rpx 设计宽 - 左右留白 2×32 = 686，单卡 332 + 列间 22 正好铺满 */
+		width: 332rpx; background: $paper2; border: $card-border;
+		border-radius: $r-card; overflow: hidden; margin-bottom: $gap;
 	}
-	.card-img-wrap { width: 100%; height: 300rpx; background: #e8dfd2; }
+	.card-img-wrap { width: 100%; height: 260rpx; background: #e8dfd2; }
 	.card-img { width: 100%; height: 100%; }
 	.card-img-fallback {
-		width: 100%; height: 100%; display: grid; place-items: center;
-		background: radial-gradient(ellipse at 70% 30%, #a75c42, #351b1b); color: #e8c99a; font-size: 44rpx;
+		width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+		background: $grad-red; color: #e8c99a; font-size: $fs-title;
 	}
-	.card-info { padding: 18rpx 22rpx 22rpx; }
-	.card-name { display: block; font-size: 27rpx; font-weight: 600; }
-	.card-cat { display: block; font-size: 21rpx; color: $muted; margin-top: 6rpx; }
-	.list-end { text-align: center; padding: 30rpx 0 10rpx; font-size: 22rpx; color: $muted; }
-	.empty { text-align: center; padding: 140rpx 0; }
-	.empty-text { color: $muted; font-size: 24rpx; }
-	.empty-action {
-		display: inline-block; margin-top: 24rpx; border: 1rpx solid $red2; color: $red;
-		border-radius: 40rpx; padding: 8rpx 30rpx; font-size: 24rpx;
-	}
+	.card-info { padding: $sp-3 $sp-4 $sp-4; }
+	.card-name { display: block; font-size: $fs-item; font-weight: 600; color: $ink; }
+	.card-cat { display: block; font-size: $fs-caption; color: $muted; margin-top: $sp-1; }
+	.list-end { text-align: center; padding: $sp-6 0 $sp-2; font-size: $fs-meta; color: $muted; }
 </style>

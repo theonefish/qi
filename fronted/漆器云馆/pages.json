@@ -1,4 +1,7 @@
 {
+	"easycom": {
+		"autoscan": true
+	},
 	"pages": [
 		{
 			"path": "pages/index/index",
@@ -31,6 +34,18 @@
 		{
 			"path": "pages/motifs/motifs",
 			"style": { "navigationBarTitleText": "纹饰资料" }
+		},
+		{
+			"path": "pages/products/products",
+			"style": { "navigationBarTitleText": "文创商品", "enablePullDownRefresh": true }
+		},
+		{
+			"path": "pages/product/product",
+			"style": { "navigationBarTitleText": "商品详情" }
+		},
+		{
+			"path": "pages/feedback/feedback",
+			"style": { "navigationBarTitleText": "意见反馈" }
 		},
 		{
 			"path": "pages/craft/craft",

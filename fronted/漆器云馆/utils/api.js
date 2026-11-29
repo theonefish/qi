@@ -34,12 +34,13 @@ function request(path, options = {}) {
 					resolve(body.data);
 				} else {
 					const msg = (body && body.msg) || '请求失败';
-					uni.showToast({ title: msg, icon: 'none' });
+					// silent：由调用页面自行展示空态，适合尚未开放的接口，避免重复打扰用户
+					if (!options.silent) uni.showToast({ title: msg, icon: 'none' });
 					reject(new Error(msg));
 				}
 			},
 			fail: () => {
-				uni.showToast({ title: '网络连接失败，请确认后端已启动', icon: 'none' });
+				if (!options.silent) uni.showToast({ title: '网络连接失败，请确认后端已启动', icon: 'none' });
 				reject(new Error('network error'));
 			}
 		});
@@ -61,6 +62,13 @@ export const api = {
 	inheritor: (id) => request('/app/inheritors/' + id),
 	// 纹饰资料（FR 补充：纹饰主题页）
 	motifs: () => request('/app/motifs'),
+	// 文创商品（FR-13）：后端已开放；失败保持静默，由页面展示错误态与重试入口
+	products: (params) => request('/app/products' + qs(params), { silent: true }),
+	product: (id) => request('/app/products/' + id, { silent: true }),
+	productCategories: () => request('/app/products/categories', { silent: true }),
+	// 意见反馈（FR-12 补充：提交 / 我的反馈与回复）
+	submitFeedback: (data) => request('/app/feedback', { method: 'POST', data }),
+	myFeedbacks: (anonymousId) => request('/app/feedback' + qs({ anonymousId })),
 	// 术语批量释义（FR-06，正文 [[term:ID]] 标记解析后调用）
 	terms: (ids) => request('/app/terms' + qs({ ids: ids.join(',') })),
 	// 访客：进度 / 断点续读 / 收藏 / 行为上报

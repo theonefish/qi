@@ -3,11 +3,11 @@ package com.example.qi.module.chapter.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.qi.common.PageResult;
 import com.example.qi.common.Result;
+import com.example.qi.module.chapter.dto.BranchCreateRequest;
 import com.example.qi.module.chapter.dto.ChapterPublishRequest;
 import com.example.qi.module.chapter.dto.ChapterSaveRequest;
-import com.example.qi.module.chapter.dto.FlowLayoutRequest;
 import com.example.qi.module.chapter.entity.Chapter;
-import com.example.qi.module.chapter.service.ChapterFlowService;
+import com.example.qi.module.chapter.service.ChapterNodeService;
 import com.example.qi.module.chapter.service.ChapterService;
 import com.example.qi.module.publish.entity.PublishRecord;
 import com.example.qi.module.publish.service.PublishRecordService;
@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminChapterController {
 
     private final ChapterService chapterService;
-    private final ChapterFlowService chapterFlowService;
+    private final ChapterNodeService chapterNodeService;
     private final PublishRecordService publishRecordService;
 
     @GetMapping
@@ -88,18 +88,12 @@ public class AdminChapterController {
         return Result.ok(publishRecordService.listByObject("chapter", id));
     }
 
-    // ---- 分支叙事：图编排（分支叙事设计稿 §7.4） ----
-
-    /** 图编排数据：节点 + 选项 + 入口/收尾（inDegree 后端现算） */
-    @GetMapping("/{id}/flow")
-    public Result<ChapterFlowService.FlowView> flow(@PathVariable Long id) {
-        return Result.ok(chapterFlowService.flowView(id));
-    }
-
-    /** 批量保存画布坐标（拖动防抖调用） */
-    @PutMapping("/{id}/flow-layout")
-    public Result<Void> flowLayout(@PathVariable Long id, @Valid @RequestBody FlowLayoutRequest request) {
-        chapterFlowService.saveLayout(id, request.getItems());
-        return Result.ok();
+    /**
+     * 一键创建分支剧情：建分支节点与选项、接上前序节点、可选自动汇合。
+     * 返回新建的分支节点 id。
+     */
+    @PostMapping("/{id}/branch")
+    public Result<Long> createBranch(@PathVariable Long id, @Valid @RequestBody BranchCreateRequest request) {
+        return Result.ok(chapterNodeService.createBranch(id, request));
     }
 }

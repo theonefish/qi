@@ -4,12 +4,10 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.example.qi.common.BusinessException;
 import com.example.qi.module.chapter.entity.ChapterNode;
 import com.example.qi.module.chapter.entity.NodeChoice;
-import com.example.qi.module.chapter.mapper.ChapterNodeMapper;
 import com.example.qi.module.chapter.mapper.NodeChoiceMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayDeque;
@@ -27,25 +25,14 @@ import java.util.stream.Collectors;
  * 章节流向图服务（分支叙事设计稿 §9.4）。
  * 有效后继 = next_node_id ?? sortOrder 下一节点；BRANCH 节点走向由 node_choice 决定
  * （强制选择，不参与默认线性链，其默认后继不构成图边）。
- * 供图编排接口（§7.4）与发布校验（§3.3）复用；全图边集 = 非分支有效后继 + 全部选项边。
+ * 当前仅承担发布校验与选项查询；图可视化编排已移除，选项改由后台节点表单维护。
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ChapterFlowService {
 
-    private final ChapterNodeMapper nodeMapper;
     private final NodeChoiceMapper choiceMapper;
-
-    /** 图编排节点视图（inDegree 由后端现算，画布直接用） */
-    public record FlowNodeView(Long id, String nodeType, String title, Integer sortOrder,
-                               String flowPos, Long nextNodeId, int inDegree, int choiceCount) {
-    }
-
-    /** GET /admin/chapters/{id}/flow 数据 */
-    public record FlowView(List<FlowNodeView> nodes, List<NodeChoice> choices,
-                           Long entryNodeId, List<Long> endNodeIds) {
-    }
 
     /** 批量取选项：组内按 sort_order，与§9.4 约定一致 */
     public List<NodeChoice> listChoices(List<ChapterNode> nodes) {
@@ -60,91 +47,46 @@ public class ChapterFlowService {
                 .orderByAsc(NodeChoice::getId));
     }
 
-    /** 图编排数据组装 */
-    public FlowView flowView(Long chapterId) {
-        List<ChapterNode> sorted = listSorted(chapterId);
-        List<NodeChoice> choices = listChoices(sorted);
+    /**
+     * 从指定节点沿有效后继走到「路径末端」，用于自动汇合。
+     * 停止条件：抵达汇合点（入度≥2）、遇到另一条分支路线的起点（stopIds）、
+     * 遇到分支节点、走出链尾或成环。
+     * stopIds 用于把「其他选项的目标节点」当作路线边界，避免一条路线顺着默认链
+     * 串进隔壁路线里。
+     */
+    public Long findPathEnd(Long startId, List<ChapterNode> sorted, Set<Long> stopIds) {
+        Map<Long, ChapterNode> byId = sorted.stream()
+                .collect(Collectors.toMap(ChapterNode::getId, Function.identity()));
+        if (startId == null || !byId.containsKey(startId)) {
+            return null;
+        }
+        Set<Long> stops = stopIds == null ? Set.of() : stopIds;
         Map<Long, Long> next = effectiveNext(sorted);
-        Map<Long, List<NodeChoice>> byNode = groupChoices(choices);
-
         Map<Long, Integer> inDegree = new HashMap<>();
         for (ChapterNode n : sorted) {
-            // BRANCH 无默认边（强制选择），仅选项边计入入度
-            if (!isBranch(n)) {
-                Long to = next.get(n.getId());
-                if (to != null) {
-                    inDegree.merge(to, 1, Integer::sum);
-                }
+            if (!isBranch(n) && next.get(n.getId()) != null) {
+                inDegree.merge(next.get(n.getId()), 1, Integer::sum);
             }
         }
-        for (NodeChoice c : choices) {
+        for (NodeChoice c : listChoices(sorted)) {
             inDegree.merge(c.getTargetNodeId(), 1, Integer::sum);
         }
-
-        Map<Long, Long> counts = choices.stream().collect(
-                Collectors.groupingBy(NodeChoice::getNodeId, Collectors.counting()));
-        List<Long> endIds = new ArrayList<>();
-        for (ChapterNode n : sorted) {
-            boolean end = isBranch(n)
-                    ? counts.getOrDefault(n.getId(), 0L) == 0
-                    : next.get(n.getId()) == null;
-            if (end) {
-                endIds.add(n.getId());
+        Long cursor = startId;
+        Long last = null;
+        Set<Long> visited = new HashSet<>();
+        while (cursor != null && byId.containsKey(cursor) && visited.add(cursor)) {
+            // 起点自身无论入度多少都要算进来；之后遇到汇合点或其他路线起点即视为路径终点
+            if (last != null && (inDegree.getOrDefault(cursor, 0) >= 2 || stops.contains(cursor))) {
+                break;
             }
-        }
-        List<FlowNodeView> views = sorted.stream().map(n -> new FlowNodeView(
-                n.getId(), n.getNodeType(), n.getTitle(), n.getSortOrder(), n.getFlowPos(),
-                n.getNextNodeId(), inDegree.getOrDefault(n.getId(), 0),
-                counts.getOrDefault(n.getId(), 0L).intValue())).toList();
-        return new FlowView(views, choices, sorted.isEmpty() ? null : sorted.get(0).getId(), endIds);
-    }
-
-    /** 连线轻接口：设置/清除 next_node_id（画布拖线与删边） */
-    @Transactional
-    public void setNext(Long chapterId, Long nodeId, Long targetNodeId) {
-        ChapterNode node = requireNode(nodeId);
-        if (!node.getChapterId().equals(chapterId)) {
-            throw new BusinessException("节点不属于该章节");
-        }
-        if ("BRANCH".equals(node.getNodeType())) {
-            throw new BusinessException("分支节点走向由选项决定，不可设置流向覆盖");
-        }
-        if (targetNodeId != null) {
-            if (targetNodeId.equals(nodeId)) {
-                throw new BusinessException("流向目标不能是节点自身");
+            ChapterNode node = byId.get(cursor);
+            last = cursor;
+            if (isBranch(node)) {
+                break;
             }
-            ChapterNode target = nodeMapper.selectById(targetNodeId);
-            if (target == null || !target.getChapterId().equals(chapterId)) {
-                throw new BusinessException("流向目标节点无效（须为本章节的其他节点）");
-            }
+            cursor = next.get(cursor);
         }
-        nodeMapper.update(null, Wrappers.<ChapterNode>lambdaUpdate()
-                .eq(ChapterNode::getId, nodeId)
-                .set(ChapterNode::getNextNodeId, targetNodeId));
-        log.info("流向覆盖更新：chapterId={} nodeId={} -> {}", chapterId, nodeId,
-                targetNodeId == null ? "清除（回落默认链）" : targetNodeId);
-    }
-
-    /** 批量保存画布坐标（拖动防抖调用） */
-    @Transactional
-    public void saveLayout(Long chapterId, List<com.example.qi.module.chapter.dto.FlowLayoutRequest.Item> items) {
-        if (items == null || items.isEmpty()) {
-            return;
-        }
-        if (items.size() > 200) {
-            throw new BusinessException("单次坐标保存不得超过 200 个节点");
-        }
-        for (com.example.qi.module.chapter.dto.FlowLayoutRequest.Item item : items) {
-            ChapterNode node = requireNode(item.getNodeId());
-            if (!node.getChapterId().equals(chapterId)) {
-                throw new BusinessException("节点不属于该章节");
-            }
-            nodeMapper.update(null, Wrappers.<ChapterNode>lambdaUpdate()
-                    .eq(ChapterNode::getId, node.getId())
-                    .set(ChapterNode::getFlowPos, item.getFlowPos()));
-        }
-        // 拖动防抖高频调用，debug 级别
-        log.debug("画布坐标保存：chapterId={} count={}", chapterId, items.size());
+        return last;
     }
 
     /**
@@ -281,13 +223,6 @@ public class ChapterFlowService {
 
     // ------------------------------------------------------------------
 
-    private List<ChapterNode> listSorted(Long chapterId) {
-        return nodeMapper.selectList(Wrappers.<ChapterNode>lambdaQuery()
-                .eq(ChapterNode::getChapterId, chapterId)
-                .orderByAsc(ChapterNode::getSortOrder)
-                .orderByAsc(ChapterNode::getId));
-    }
-
     /** 有效后继：next_node_id ?? sortOrder 的下一节点（含 null=收尾） */
     private Map<Long, Long> effectiveNext(List<ChapterNode> sorted) {
         Map<Long, Long> next = new HashMap<>();
@@ -319,13 +254,5 @@ public class ChapterFlowService {
             }
         }
         return max;
-    }
-
-    private ChapterNode requireNode(Long nodeId) {
-        ChapterNode node = nodeMapper.selectById(nodeId);
-        if (node == null) {
-            throw new BusinessException("叙事节点不存在");
-        }
-        return node;
     }
 }

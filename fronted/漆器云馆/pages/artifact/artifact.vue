@@ -2,7 +2,8 @@
 	<view class="page" v-if="artifact">
 		<!-- 主图（多角度图片 P2，本期以高清主图 + 局部观察为准） -->
 		<view class="main-img-wrap">
-			<image v-if="artifact.mainImageUrl" :src="full(artifact.mainImageUrl)" mode="aspectFill" class="main-img" />
+			<image v-if="artifact.mainImageUrl" :src="full(artifact.mainImageUrl)" mode="aspectFill"
+				class="main-img" @click="previewMain" />
 			<view v-else class="main-img-fallback"><text>藏</text></view>
 		</view>
 
@@ -21,21 +22,21 @@
 
 		<!-- 档案模块：无数据整块隐藏（FR-08）；富文本图文混排 -->
 		<view class="section" v-if="artifact.craftDesc">
-			<text class="s-title">工艺说明</text>
-			<rich-text class="rich" :nodes="toRichHtml(artifact.craftDesc)"></rich-text>
+			<section-title title="工艺说明" />
+			<rich-terms :text="artifact.craftDesc" :term-map="termMap" @term="openTerm" />
 		</view>
 		<view class="section" v-if="artifact.story">
-			<text class="s-title">文化故事</text>
-			<rich-text class="rich" :nodes="toRichHtml(artifact.story)"></rich-text>
+			<section-title title="文化故事" />
+			<rich-terms :text="artifact.story" :term-map="termMap" @term="openTerm" />
 		</view>
 		<view class="section" v-if="artifact.motifMeaning">
-			<text class="s-title">纹饰寓意</text>
-			<rich-text class="rich" :nodes="toRichHtml(artifact.motifMeaning)"></rich-text>
+			<section-title title="纹饰寓意" />
+			<rich-terms :text="artifact.motifMeaning" :term-map="termMap" @term="openTerm" />
 		</view>
 
 		<!-- 关联内容（5.4：仅有效目标） -->
 		<view class="section" v-if="relations.length">
-			<text class="s-title">相关内容</text>
+			<section-title title="相关内容" />
 			<view class="relation-card" v-for="r in relations" :key="r.targetType + '-' + r.targetId"
 				@click="openRelation(r)">
 				<image v-if="r.image" :src="full(r.image)" class="rel-thumb" mode="aspectFill" />
@@ -56,21 +57,43 @@
 		<view class="source" v-if="artifact.source">
 			<text>资料来源：{{ artifact.source }}<template v-if="artifact.authorizationNote">｜{{ artifact.authorizationNote }}</template></text>
 		</view>
+
+		<!-- 术语释义卡：点击正文中的术语词弹出 -->
+		<term-sheet :term="termPopup" @close="termPopup = null" />
 	</view>
 </template>
 
 <script setup>
 	import { ref } from 'vue';
 	import { onLoad } from '@dcloudio/uni-app';
-	import { api, fullUrl, full } from '../../utils/api.js';
+	import { api, full } from '../../utils/api.js';
 	import { anonymousId, report } from '../../utils/visitor.js';
-	import { toRichHtml } from '../../utils/term.js';
+	import { collectTermIdsFromHtml } from '../../utils/term.js';
 
 	const artifact = ref(null);
 	const categoryName = ref('');
 	const relations = ref([]);
 	const favorited = ref(false);
 	const chapterRelation = ref(null);
+	const termMap = ref({});
+	const termPopup = ref(null);
+
+	/** 批量取术语释义：正文里没有 [[term:ID]] 标记时不发请求 */
+	async function loadTerms(fields) {
+		const ids = collectTermIdsFromHtml(fields);
+		if (!ids.length) return;
+		try {
+			const list = (await api.terms(ids)) || [];
+			const map = {};
+			list.forEach((t) => { map[t.id] = t; });
+			termMap.value = map;
+		} catch (e) { /* 释义加载失败不影响正文阅读 */ }
+	}
+
+	/** 点击术语词：未发布或已删除的术语给兜底提示 */
+	function openTerm(id) {
+		termPopup.value = termMap.value[id] || { name: '术语', definition: '暂无释义数据' };
+	}
 
 	function typeLabel(t) {
 		return { chapter: '关联章节', craft: '相关工艺', inheritor: '相关人物' }[t] || '关联内容';
@@ -90,6 +113,8 @@
 			// 浏览记录（FR-12 P1）：进入详情即记录，重复浏览只刷新时间
 			api.recordHistory({ anonymousId: anonymousId(), targetType: 'artifact', targetId: id }).catch(() => {});
 			favorited.value = await api.isFavorite(anonymousId(), 'artifact', id);
+			// 术语释义按需加载，不阻塞正文展示
+			loadTerms([detail.artifact.craftDesc, detail.artifact.story, detail.artifact.motifMeaning]);
 		} catch (e) { /* request 已提示 */ }
 	}
 
@@ -106,6 +131,12 @@
 				uni.showToast({ title: '已加入收藏', icon: 'none' });
 			}
 		} catch (e) { /* request 已提示 */ }
+	}
+
+	/** 图片全屏查看（FR-08）：后端当前仅提供主图，后续支持多角度图时在此扩展 urls 即可 */
+	function previewMain() {
+		const url = artifact.value && artifact.value.mainImageUrl;
+		if (url) uni.previewImage({ urls: [full(url)] });
 	}
 
 	function openRelation(r) {
@@ -132,42 +163,40 @@
 </script>
 
 <style lang="scss" scoped>
-	.page { padding-bottom: 60rpx; }
-	.main-img-wrap { width: 100%; height: 560rpx; background: #e8dfd2; }
+	.page { padding-bottom: $sp-7; }
+	.main-img-wrap { width: 100%; height: $list-hero; background: #e8dfd2; }
 	.main-img { width: 100%; height: 100%; }
 	.main-img-fallback {
-		width: 100%; height: 100%; display: grid; place-items: center;
-		background: radial-gradient(ellipse at 70% 30%, #a75c42, #351b1b); color: #e8c99a; font-size: 80rpx;
+		width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+		background: $grad-red; color: #e8c99a; font-size: 80rpx;
 	}
-	.head { padding: 30rpx 40rpx 6rpx; position: relative; }
-	.name { font-size: 40rpx; font-weight: 600; display: block; padding-right: 160rpx; }
-	.meta-chips { display: flex; gap: 12rpx; margin-top: 16rpx; flex-wrap: wrap; }
-	.chip { font-size: 20rpx; background: rgba(118, 45, 37, .08); color: $red; border-radius: 20rpx; padding: 4rpx 18rpx; }
+	.head { padding: $sp-5 $gutter $sp-1; position: relative; }
+	.name { font-size: $fs-title; font-weight: 600; display: block; padding-right: 160rpx; color: $ink; }
+	.meta-chips { display: flex; gap: $sp-2; margin-top: $sp-3; flex-wrap: wrap; }
+	.chip {
+		font-size: $fs-caption; background: rgba(118, 45, 37, .08); color: $red;
+		border-radius: $r-pill; padding: 4rpx 18rpx;
+	}
 	.fav-btn {
-		position: absolute; right: 40rpx; top: 30rpx; border: 1rpx solid #ddd0be; border-radius: 40rpx;
-		padding: 10rpx 24rpx; font-size: 24rpx; color: $muted;
+		position: absolute; right: $gutter; top: $sp-5; border: 1rpx solid #ddd0be;
+		border-radius: $r-pill; padding: $sp-1 $sp-5; font-size: $fs-meta; color: $muted;
 	}
 	.fav-btn.active { border-color: $red2; color: $red; background: rgba(156, 73, 57, .07); }
-	.section { padding: 30rpx 40rpx 0; }
-	.s-title {
-		display: block; font-size: 30rpx; font-weight: 600; margin-bottom: 14rpx;
-		padding-left: 18rpx; border-left: 6rpx solid $gold; line-height: 1.3;
-	}
-	.s-text { font-size: 26rpx; color: #645b52; line-height: 2; }
+	.section { padding: $sp-6 $gutter 0; }
 	.rich { display: block; }
 	.relation-card {
-		display: flex; align-items: center; gap: 20rpx; background: $paper2;
-		border: 1rpx solid #e5d8c7; border-radius: 18rpx; padding: 20rpx; margin-top: 18rpx;
+		display: flex; align-items: center; gap: $sp-4; background: $card-bg;
+		border: 1rpx solid $line-soft; border-radius: $r-card; padding: $sp-4; margin-top: $sp-3;
 	}
-	.rel-thumb { width: 120rpx; height: 110rpx; border-radius: 12rpx; background: #eee0cb; flex-shrink: 0; }
-	.rel-fallback { display: grid; place-items: center; color: #a07b4d; font-size: 36rpx; }
+	.rel-thumb { width: $thumb-w; height: $thumb-h; border-radius: $r-thumb; background: #eee0cb; flex-shrink: 0; }
+	.rel-fallback { display: flex; align-items: center; justify-content: center; color: $gold-deep; font-size: $fs-title; }
 	.rel-info { flex: 1; }
-	.rel-kicker { font-size: 20rpx; color: #a07b4d; display: block; }
-	.rel-name { font-size: 27rpx; font-weight: 600; display: block; margin-top: 4rpx; }
-	.rel-arrow { color: #a58b6e; font-size: 34rpx; }
+	.rel-kicker { font-size: $fs-caption; color: $gold-deep; display: block; }
+	.rel-name { font-size: $fs-item; font-weight: 600; display: block; margin-top: 4rpx; color: $ink; }
+	.rel-arrow { color: $gold-deep; font-size: 34rpx; }
 	.back-main {
-		margin: 36rpx 40rpx 0; text-align: center; border: 1rpx solid $red2; color: $red;
-		border-radius: 44rpx; padding: 16rpx 0; font-size: 26rpx;
+		margin: $sp-6 $gutter 0; text-align: center; border: 1rpx solid $red2; color: $red;
+		border-radius: $r-pill; height: $btn-h; line-height: $btn-h; font-size: $fs-body;
 	}
-	.source { margin: 36rpx 40rpx 0; font-size: 20rpx; color: #9b8c7c; line-height: 1.8; }
+	.source { margin: $sp-6 $gutter 0; font-size: $fs-caption; color: #9b8c7c; line-height: 1.8; }
 </style>

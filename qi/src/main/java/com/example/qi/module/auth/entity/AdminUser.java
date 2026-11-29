@@ -27,6 +27,9 @@ public class AdminUser {
 
     private String displayName;
 
+    /** 角色：0 普通管理员 / 1 超级管理员（仅超管可维护管理员账号） */
+    private Integer role;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;
 

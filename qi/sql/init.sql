@@ -21,6 +21,7 @@ CREATE TABLE admin_user (
     username     VARCHAR(50)  NOT NULL COMMENT '登录账号',
     password     VARCHAR(100) NOT NULL COMMENT 'BCrypt 哈希，禁止明文（7.1）',
     display_name VARCHAR(50)  NOT NULL COMMENT '显示名称（发布记录的操作管理员）',
+    role         TINYINT      NOT NULL DEFAULT 0 COMMENT '角色：0 普通管理员 / 1 超级管理员',
     create_time  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted      TINYINT      NOT NULL DEFAULT 0,
@@ -336,6 +337,21 @@ CREATE TABLE behavior_event (
     KEY idx_chapter (chapter_id)
 ) ENGINE = InnoDB COMMENT = '参观行为事件';
 
+-- 20.1 意见反馈（访客提交，管理员回复）
+CREATE TABLE feedback (
+    id           BIGINT       NOT NULL AUTO_INCREMENT,
+    anonymous_id VARCHAR(64)  NOT NULL COMMENT '访客匿名标识',
+    contact      VARCHAR(100) NULL COMMENT '联系方式（选填，如微信号/手机号）',
+    content      VARCHAR(1000) NOT NULL COMMENT '反馈内容（10-1000 字）',
+    reply        VARCHAR(500) NULL COMMENT '管理员回复',
+    status       TINYINT      NOT NULL DEFAULT 0 COMMENT '0 待处理 / 1 已回复',
+    create_time  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_anon (anonymous_id),
+    KEY idx_status (status)
+) ENGINE = InnoDB COMMENT = '意见反馈';
+
 -- 21. 小程序页面配置（ADM-12；范围 8 个页面，D-22）
 CREATE TABLE page_config (
     id             BIGINT       NOT NULL AUTO_INCREMENT,
@@ -387,3 +403,45 @@ CREATE TABLE browse_history (
     UNIQUE KEY uk_anon_target (anonymous_id, target_type, target_id),
     KEY idx_anon_time (anonymous_id, visit_time)
 ) ENGINE = InnoDB COMMENT = '匿名用户浏览记录';
+
+-- 24. 文创商品类别字典（ADM-15；类别不写死，后台可维护）
+CREATE TABLE product_category (
+    id          BIGINT      NOT NULL AUTO_INCREMENT,
+    name        VARCHAR(50) NOT NULL COMMENT '类别名称',
+    sort_order  INT         NOT NULL DEFAULT 0,
+    create_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted     TINYINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_name (name)
+) ENGINE = InnoDB COMMENT = '文创商品类别字典';
+
+-- 25. 文创商品（ADM-15 / FR-13；仅图文展示与购买引导，不含库存/订单/支付/售后）
+CREATE TABLE cultural_product (
+    id              BIGINT       NOT NULL AUTO_INCREMENT,
+    category_id     BIGINT       NOT NULL COMMENT '类别（product_category 字典）',
+    name            VARCHAR(100) NOT NULL COMMENT '商品名称',
+    brief           VARCHAR(300) NULL COMMENT '简短介绍（列表展示）',
+    description     LONGTEXT     NULL COMMENT '详细介绍（富文本 HTML）',
+    main_image_url  VARCHAR(500) NULL COMMENT '主图（发布时必填）',
+    images          LONGTEXT     NULL COMMENT '图片组：逗号分隔的图片地址',
+    display_price   VARCHAR(50)  NULL COMMENT '展示价格（选填，文本，如 ￥128）',
+    purchase_url    VARCHAR(500) NULL COMMENT '外部购买链接（与联系方式二选一）',
+    contact         VARCHAR(200) NULL COMMENT '商家联系方式或购买说明',
+    image_auth_note VARCHAR(500) NULL COMMENT '图片来源与授权说明（发布时必填）',
+    sort_order      INT          NOT NULL DEFAULT 0 COMMENT '展示顺序',
+    status          TINYINT      NOT NULL DEFAULT 0 COMMENT '0 草稿 / 1 已发布 / 2 已下架',
+    create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted         TINYINT      NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    KEY idx_category (category_id),
+    KEY idx_status (status)
+) ENGINE = InnoDB COMMENT = '文创商品';
+
+-- 文创商品初始类别（后台可继续维护；已有同名类别时跳过）
+INSERT IGNORE INTO product_category (name, sort_order) VALUES
+    ('漆器摆件', 10),
+    ('文房用具', 20),
+    ('首饰配饰', 30),
+    ('日用器皿', 40);

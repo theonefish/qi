@@ -3,7 +3,11 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '../router'
 
-export const BASE_URL = 'http://localhost:8080'
+// 部署换域名时在 .env 写 VITE_API_BASE=新域名 即可，无需改代码。
+// 未配置时用“当前页面主机名 + 8080”拼后端地址：这样用 localhost、局域网 IP 或手机
+// 访问 Vite 页面时，请求都会打回同一台电脑的后端，而不是各自设备的 localhost:8080。
+const DEFAULT_API_BASE = `http://${window.location.hostname}:8080`
+export const BASE_URL = import.meta.env.VITE_API_BASE || DEFAULT_API_BASE
 
 /** 相对文件地址（/files/...）转完整地址 */
 export function fullUrl(path) {
@@ -19,9 +23,19 @@ export function getAdminName() {
   return localStorage.getItem('shuqi_admin_name') || '管理员'
 }
 
+/** 当前登录角色：0 普通管理员 / 1 超级管理员 */
+export function getRole() {
+  return Number(localStorage.getItem('shuqi_admin_role') || 0)
+}
+
+export function isSuperAdmin() {
+  return getRole() === 1
+}
+
 export function clearSession() {
   localStorage.removeItem('shuqi_admin_token')
   localStorage.removeItem('shuqi_admin_name')
+  localStorage.removeItem('shuqi_admin_role')
 }
 
 const http = axios.create({

@@ -6,22 +6,22 @@
 			<view class="head-info">
 				<text class="kicker">INHERITOR · 传承人</text>
 				<text class="name">{{ person.name }}</text>
-				<rich-text class="intro" v-if="person.intro" :nodes="toRichHtml(person.intro, true)"></rich-text>
+				<rich-terms class="intro" v-if="person.intro" :text="person.intro" dark :term-map="termMap" @term="openTerm" />
 			</view>
 		</view>
 
 		<view class="section" v-if="person.career">
-			<text class="s-title">从艺经历</text>
-			<rich-text class="rich" :nodes="toRichHtml(person.career)"></rich-text>
+			<section-title title="从艺经历" />
+			<rich-terms :text="person.career" :term-map="termMap" @term="openTerm" />
 		</view>
 		<view class="section" v-if="person.story">
-			<text class="s-title">传承故事</text>
-			<rich-text class="rich" :nodes="toRichHtml(person.story)"></rich-text>
+			<section-title title="传承故事" />
+			<rich-terms :text="person.story" :term-map="termMap" @term="openTerm" />
 		</view>
 
 		<!-- 代表作品（FR-11：进入藏品详情） -->
 		<view class="section" v-if="works.length">
-			<text class="s-title">代表作品</text>
+			<section-title title="代表作品" />
 			<view class="rel-card" v-for="w in works" :key="w.id" @click="goArtifact(w.id)">
 				<image v-if="w.mainImageUrl" :src="full(w.mainImageUrl)" class="rel-img" mode="aspectFill" />
 				<view v-else class="rel-img rel-fallback"><text>藏</text></view>
@@ -35,7 +35,7 @@
 
 		<!-- 擅长技艺（FR-11：进入工艺详情） -->
 		<view class="section" v-if="crafts.length">
-			<text class="s-title">擅长技艺</text>
+			<section-title title="擅长技艺" />
 			<view class="craft-chips">
 				<view class="craft-chip" v-for="c in crafts" :key="c.id" @click="goCraft(c.id)">
 					<text>{{ c.name }}</text>
@@ -44,19 +44,41 @@
 		</view>
 
 		<view class="source" v-if="person.source"><text>资料来源：{{ person.source }}</text></view>
+
+		<!-- 术语释义卡：点击正文中的术语词弹出 -->
+		<term-sheet :term="termPopup" @close="termPopup = null" />
 	</view>
 </template>
 
 <script setup>
 	import { ref } from 'vue';
 	import { onLoad } from '@dcloudio/uni-app';
-	import { api, fullUrl, full } from '../../utils/api.js';
+	import { api, full } from '../../utils/api.js';
 	import { anonymousId } from '../../utils/visitor.js';
-	import { toRichHtml } from '../../utils/term.js';
+	import { collectTermIdsFromHtml } from '../../utils/term.js';
 
 	const person = ref(null);
 	const works = ref([]);
 	const crafts = ref([]);
+	const termMap = ref({});
+	const termPopup = ref(null);
+
+	/** 批量取术语释义：正文里没有 [[term:ID]] 标记时不发请求 */
+	async function loadTerms(fields) {
+		const ids = collectTermIdsFromHtml(fields);
+		if (!ids.length) return;
+		try {
+			const list = (await api.terms(ids)) || [];
+			const map = {};
+			list.forEach((t) => { map[t.id] = t; });
+			termMap.value = map;
+		} catch (e) { /* 释义加载失败不影响正文阅读 */ }
+	}
+
+	/** 点击术语词：未发布或已删除的术语给兜底提示 */
+	function openTerm(id) {
+		termPopup.value = termMap.value[id] || { name: '术语', definition: '暂无释义数据' };
+	}
 
 	async function load(id) {
 		try {
@@ -66,6 +88,8 @@
 			crafts.value = detail.crafts || [];
 			// 浏览记录（FR-12 P1）：进入详情即记录，重复浏览只刷新时间
 			api.recordHistory({ anonymousId: anonymousId(), targetType: 'inheritor', targetId: id }).catch(() => {});
+			// 术语释义按需加载，不阻塞正文展示
+			loadTerms([detail.inheritor.intro, detail.inheritor.career, detail.inheritor.story]);
 		} catch (e) { /* request 已提示 */ }
 	}
 
@@ -83,38 +107,39 @@
 </script>
 
 <style lang="scss" scoped>
-	.page { padding-bottom: 60rpx; }
+	.page { padding-bottom: $sp-7; }
 	.head {
-		padding: 44rpx 40rpx; display: flex; gap: 30rpx; align-items: center; color: #fbf0dd;
-		background: linear-gradient(135deg, #3b2924, #754337);
+		padding: $sp-5 $gutter; display: flex; gap: $sp-6; align-items: center;
+		color: $cream; background: $grad-ink;
 	}
-	.photo { width: 150rpx; height: 150rpx; border-radius: 50%; flex-shrink: 0; }
-	.photo-fallback { display: grid; place-items: center; background: #bd9360; color: #3a2924; font-size: 52rpx; }
-	.head-info { flex: 1; }
-	.kicker { font-size: 18rpx; letter-spacing: 3rpx; color: #d9c1a0; display: block; }
-	.name { display: block; font-size: 44rpx; font-weight: 500; letter-spacing: 4rpx; margin: 10rpx 0 12rpx; }
-	.intro { display: block; font-size: 23rpx; color: #f1e0ce; line-height: 1.8; }
-	.section { padding: 32rpx 40rpx 0; }
-	.s-title {
-		display: block; font-size: 30rpx; font-weight: 600; margin-bottom: 14rpx;
-		padding-left: 18rpx; border-left: 6rpx solid $gold; line-height: 1.3;
+	.photo { width: 150rpx; height: 150rpx; border-radius: $r-pill; flex-shrink: 0; }
+	.photo-fallback {
+		display: flex; align-items: center; justify-content: center;
+		background: #bd9360; color: #3a2924; font-size: $fs-display;
 	}
-	.s-text { font-size: 26rpx; color: #645b52; line-height: 2; }
+	.head-info { flex: 1; min-width: 0; }
+	.kicker { font-size: $fs-kicker; letter-spacing: 3rpx; color: $cream-2; display: block; }
+	.name {
+		display: block; font-size: $fs-title; font-weight: 500;
+		letter-spacing: 4rpx; margin: 10rpx 0 $sp-2; color: $cream;
+	}
+	.intro { display: block; font-size: $fs-meta; color: #f1e0ce; line-height: 1.8; }
+	.section { padding: $sp-6 $gutter 0; }
 	.rich { display: block; }
 	.rel-card {
-		display: flex; align-items: center; gap: 20rpx; background: $paper2;
-		border: 1rpx solid #e5d8c7; border-radius: 18rpx; padding: 20rpx; margin-bottom: 18rpx;
+		display: flex; align-items: center; gap: $sp-4; background: $card-bg;
+		border: 1rpx solid $line-soft; border-radius: $r-card; padding: $sp-4; margin-bottom: $sp-3;
 	}
-	.rel-img { width: 120rpx; height: 110rpx; border-radius: 12rpx; background: #e8dfd2; flex-shrink: 0; }
-	.rel-fallback { display: grid; place-items: center; color: #a07b4d; font-size: 36rpx; }
+	.rel-img { width: $thumb-w; height: $thumb-h; border-radius: $r-thumb; background: #e8dfd2; flex-shrink: 0; }
+	.rel-fallback { display: flex; align-items: center; justify-content: center; color: $gold-deep; font-size: $fs-title; }
 	.rel-info { flex: 1; }
-	.rel-name { display: block; font-size: 27rpx; font-weight: 600; }
-	.rel-kicker { display: block; font-size: 20rpx; color: #a07b4d; margin-top: 4rpx; }
-	.rel-arrow { color: #a58b6e; font-size: 34rpx; }
-	.craft-chips { display: flex; flex-wrap: wrap; gap: 16rpx; }
+	.rel-name { display: block; font-size: $fs-item; font-weight: 600; color: $ink; }
+	.rel-kicker { display: block; font-size: $fs-caption; color: $gold-deep; margin-top: 4rpx; }
+	.rel-arrow { color: $gold-deep; font-size: 34rpx; }
+	.craft-chips { display: flex; flex-wrap: wrap; gap: $sp-3; }
 	.craft-chip {
-		border: 1rpx solid $red2; color: $red; border-radius: 40rpx;
-		padding: 12rpx 30rpx; font-size: 24rpx; background: rgba(156, 73, 57, .05);
+		border: 1rpx solid $red2; color: $red; border-radius: $r-pill;
+		padding: $sp-2 $sp-5; font-size: $fs-meta; background: rgba(156, 73, 57, .05);
 	}
-	.source { margin: 36rpx 40rpx 0; font-size: 20rpx; color: #9b8c7c; }
+	.source { margin: $sp-6 $gutter 0; font-size: $fs-caption; color: #9b8c7c; }
 </style>

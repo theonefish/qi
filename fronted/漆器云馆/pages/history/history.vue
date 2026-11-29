@@ -1,15 +1,16 @@
 <template>
 	<view class="page">
-		<!-- 概览与清空（FR-12 P1） -->
-		<view class="top" v-if="list.length">
-			<text class="top-count">共 {{ list.length }} 条足迹</text>
-			<text class="top-clear" @click="clearAll">清空</text>
-		</view>
+		<!-- 页面标题与清空入口（FR-12 P1） -->
+		<page-head title="浏览记录"
+			:sub="list.length ? '共 ' + list.length + ' 条足迹' : '最近看过的章节、藏品、工艺与人物'" compact>
+			<text class="top-clear" v-if="list.length" @click="clearAll">清空</text>
+		</page-head>
 
 		<!-- 按日期分组，组内按最近浏览时间倒序 -->
 		<view class="group" v-for="g in groups" :key="g.key">
 			<text class="group-label">{{ g.label }}</text>
-			<view class="h-item" v-for="h in g.items" :key="h.targetType + '-' + h.targetId" @click="open(h)">
+			<view class="h-item" v-for="h in g.items" :key="h.targetType + '-' + h.targetId"
+				hover-class="press" :hover-stay-time="80" @click="open(h)">
 				<image v-if="h.imageUrl" :src="full(h.imageUrl)" class="h-img" mode="aspectFill" />
 				<view v-else class="h-img h-fallback"><text>{{ typeChar(h.targetType) }}</text></view>
 				<view class="h-info">
@@ -24,11 +25,8 @@
 			</view>
 		</view>
 
-		<view class="empty" v-if="loaded && list.length === 0">
-			<text class="empty-icon">◷</text>
-			<text class="empty-text">还没有浏览记录</text>
-			<text class="empty-hint">看过的章节、藏品、工艺和传承人会出现在这里</text>
-		</view>
+		<empty-state v-if="loaded && list.length === 0" text="还没有浏览记录"
+			hint="看过的章节、藏品、工艺和传承人会出现在这里" />
 	</view>
 </template>
 
@@ -132,42 +130,39 @@
 </script>
 
 <style lang="scss" scoped>
-	.page { padding: 24rpx 32rpx 50rpx; }
-	.top {
-		display: flex; justify-content: space-between; align-items: center;
-		padding: 8rpx 6rpx 18rpx;
-	}
-	.top-count { font-size: 22rpx; color: $muted; }
-	.top-clear { font-size: 24rpx; color: $red; padding: 6rpx 10rpx; }
-	.group { margin-bottom: 10rpx; }
+	.page { padding: $sp-5 $gutter $sp-8; }
+	.top-clear { font-size: $fs-meta; color: $red; padding: $sp-1 $sp-2; }
+	.group { margin-bottom: $sp-2; }
 	.group-label {
-		display: block; font-size: 22rpx; color: $muted;
-		margin: 18rpx 4rpx 14rpx; letter-spacing: 2rpx;
+		display: block; font-size: $fs-meta; color: $muted;
+		margin: $sp-3 $sp-1; letter-spacing: 2rpx;
 	}
 	.h-item {
-		display: flex; align-items: center; gap: 22rpx; background: $paper2;
-		border: 1rpx solid $line; border-radius: 18rpx; padding: 20rpx; margin-bottom: 16rpx;
+		display: flex; align-items: center; gap: $sp-5; background: $card-bg;
+		border: $card-border; border-radius: $r-card; padding: $sp-4; margin-bottom: $sp-3;
 	}
-	.h-img { width: 132rpx; height: 116rpx; border-radius: 14rpx; flex-shrink: 0; background: #e8dfd2; }
-	.h-fallback { display: grid; place-items: center; color: #a07b4d; font-size: 40rpx; }
+	.h-img {
+		width: $thumb-w; height: $thumb-h; border-radius: $r-thumb;
+		flex-shrink: 0; background: #e8dfd2;
+	}
+	.h-fallback {
+		display: flex; align-items: center; justify-content: center;
+		color: $gold-deep; font-size: $fs-title;
+	}
 	.h-info { flex: 1; overflow: hidden; }
 	.h-top { display: flex; align-items: center; justify-content: space-between; }
 	.h-type {
-		font-size: 18rpx; color: #8d6a35; background: rgba(181, 138, 74, .14);
-		border-radius: 18rpx; padding: 2rpx 14rpx;
+		font-size: $fs-kicker; color: $gold-deep; background: rgba(181, 138, 74, .14);
+		border-radius: $r-pill; padding: 2rpx 14rpx;
 	}
-	.h-time { font-size: 20rpx; color: #b3a795; }
+	.h-time { font-size: $fs-caption; color: #b3a795; }
 	.h-title {
-		display: block; font-size: 28rpx; font-weight: 600; margin-top: 12rpx;
+		display: block; font-size: $fs-item; font-weight: 600; color: $ink; margin-top: $sp-2;
 		overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 	}
 	.h-sub {
-		display: block; font-size: 21rpx; color: $muted; margin-top: 8rpx;
+		display: block; font-size: $fs-caption; color: $muted; margin-top: $sp-1;
 		overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 	}
-	.h-arrow { color: #a58b6e; font-size: 34rpx; }
-	.empty { text-align: center; padding: 150rpx 30rpx 0; }
-	.empty-icon { display: block; font-size: 72rpx; color: #c9b9a4; }
-	.empty-text { display: block; font-size: 26rpx; color: #6b6258; margin-top: 18rpx; }
-	.empty-hint { display: block; font-size: 22rpx; color: $muted; margin-top: 12rpx; line-height: 1.8; }
+	.h-arrow { color: $gold-deep; font-size: 34rpx; }
 </style>

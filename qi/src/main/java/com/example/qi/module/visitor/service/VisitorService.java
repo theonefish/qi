@@ -459,6 +459,8 @@ public class VisitorService {
             progressMapper.update(null, Wrappers.<UserProgress>lambdaUpdate()
                     .eq(UserProgress::getId, progress.getId())
                     .set(UserProgress::getLastNodeId, progress.getLastNodeId())
+                    // 分支路径必须同步更新，否则断点续读会一直停在首次选择的分支上
+                    .set(UserProgress::getChoicePath, progress.getChoicePath())
                     .set(UserProgress::getLastReadTime, progress.getLastReadTime()));
         }
     }

@@ -1,7 +1,7 @@
 <template>
 	<view class="page">
 		<!-- 进度与收藏概览（FR-12）：点击进入参观进度页 -->
-		<view class="head-card" @click="go('/pages/progress/progress')">
+		<view class="head-card" hover-class="press" :hover-stay-time="80" @click="go('/pages/progress/progress')">
 			<text class="head-title">参观进度</text>
 			<view class="pc-bar"><view class="pc-fill" :style="{ width: progressPercent + '%' }"></view></view>
 			<view class="head-row">
@@ -11,18 +11,18 @@
 		</view>
 
 		<view class="menu">
-			<view class="menu-item" @click="go('/pages/favorites/favorites')">
+			<view class="menu-item" hover-class="press" :hover-stay-time="80" @click="go('/pages/favorites/favorites')">
 				<text class="mi-name">我的收藏</text><text class="mi-arrow">›</text>
 			</view>
-			<view class="menu-item" @click="go('/pages/progress/progress')">
+			<view class="menu-item" hover-class="press" :hover-stay-time="80" @click="go('/pages/progress/progress')">
 				<text class="mi-name">参观进度</text><text class="mi-arrow">›</text>
 			</view>
-			<view class="menu-item" @click="go('/pages/history/history')">
+			<view class="menu-item" hover-class="press" :hover-stay-time="80" @click="go('/pages/history/history')">
 				<text class="mi-name">浏览记录</text><text class="mi-arrow">›</text>
 			</view>
-			<!-- P1 功能按“控制显示”原则灰显（FR-12） -->
-			<view class="menu-item disabled" @click="comingSoon('意见反馈')">
-				<view class="mi-left"><text class="mi-name">意见反馈</text><text class="mi-tag">即将上线</text></view>
+			<!-- 意见反馈（FR-12 补充：访客提交，管理员后台回复） -->
+			<view class="menu-item" hover-class="press" :hover-stay-time="80" @click="go('/pages/feedback/feedback')">
+				<view class="mi-left"><text class="mi-name">意见反馈</text><text class="mi-tag">新功能</text></view>
 				<text class="mi-arrow">›</text>
 			</view>
 		</view>
@@ -33,7 +33,7 @@
 			<text class="about-text">“蜀漆云馆”是以叙事性信息架构为核心的成都漆艺数字展馆。展品、工艺与人物资料均登记来源并经审核后发布；参观顺序按章节主线组织，序章不计入进度。</text>
 
 			<text class="about-title" style="margin-top: 26rpx;">资料来源与版权</text>
-			<text class="about-text">本馆展示的藏品档案、工艺说明、历史事件与人物口述，均在后台登记资料来源与审核记录后发布；图片等媒体素材的使用依据与授权信息随内容一并管理，未经核实或授权的资料不对外展示。如对内容或素材使用有疑问，可通过后续上线的意见反馈渠道与我们联系。</text>
+			<text class="about-text">本馆展示的藏品档案、工艺说明、历史事件与人物口述，均在后台登记资料来源与审核记录后发布；图片等媒体素材的使用依据与授权信息随内容一并管理，未经核实或授权的资料不对外展示。如对内容或素材使用有疑问，可通过「意见反馈」渠道与我们联系。</text>
 
 			<text class="about-title" style="margin-top: 26rpx;">数据与隐私说明</text>
 			<text class="about-text">为支持断点续读、收藏、浏览记录与参观行为统计，系统在本设备生成了一个匿名标识并在服务端保存您的阅读位置、浏览记录与收藏（不涉及手机号等个人信息）。清除小程序数据后，原进度、浏览记录与收藏将无法找回。</text>
@@ -68,43 +68,38 @@
 		uni.navigateTo({ url });
 	}
 
-	function comingSoon(name) {
-		uni.showToast({ title: name + '功能规划中（P1）', icon: 'none' });
-	}
-
 	onShow(() => { load(); });
 </script>
 
 <style lang="scss" scoped>
-	.page { padding: 24rpx 32rpx 50rpx; }
+	.page { padding: $sp-5 $gutter $sp-7; }
 	.head-card {
-		background: linear-gradient(135deg, #3b2924, #754337); color: #fbf0dd;
-		border-radius: 22rpx; padding: 38rpx 36rpx;
+		background: $grad-ink; color: $cream; border-radius: $r-hero;
+		padding: $sp-6; margin-bottom: $sp-5;
 	}
-	.head-title { font-size: 26rpx; color: #d9c1a0; }
-	.pc-bar { height: 10rpx; background: rgba(255, 245, 232, .18); border-radius: 8rpx; margin: 22rpx 0; overflow: hidden; }
+	.head-title { font-size: $fs-item; color: $cream-2; }
+	.pc-bar { height: 10rpx; background: rgba(255, 245, 232, .18); border-radius: $r-pill; margin: $sp-4 0; overflow: hidden; }
 	.pc-fill { height: 100%; background: #d0a36b; }
 	.head-row { display: flex; justify-content: space-between; }
-	.head-num { font-size: 32rpx; font-weight: 600; }
-	.head-fav { font-size: 24rpx; color: #d9c1a0; }
+	.head-num { font-size: $fs-section; font-weight: 600; }
+	.head-fav { font-size: $fs-meta; color: $cream-2; }
 	.menu {
-		margin-top: 26rpx; background: $paper2; border: 1rpx solid $line; border-radius: 20rpx; overflow: hidden;
+		background: $card-bg; border: $card-border; border-radius: $r-card; overflow: hidden;
 	}
 	.menu-item {
 		display: flex; justify-content: space-between; align-items: center;
-		padding: 30rpx 32rpx; border-bottom: 1rpx solid $line;
+		padding: $sp-5; border-bottom: 1rpx solid $line;
 	}
 	.menu-item:last-child { border-bottom: none; }
-	.menu-item.disabled { opacity: .55; }
-	.mi-left { display: flex; align-items: center; gap: 14rpx; }
-	.mi-name { font-size: 28rpx; }
+	.mi-left { display: flex; align-items: center; gap: $sp-2; }
+	.mi-name { font-size: $fs-item; color: $ink; }
 	.mi-tag {
-		font-size: 18rpx; color: #8d6a35; background: rgba(181, 138, 74, .14);
-		border-radius: 18rpx; padding: 2rpx 14rpx;
+		font-size: $fs-kicker; color: $gold-deep; background: rgba(181, 138, 74, .14);
+		border-radius: $r-pill; padding: 2rpx 14rpx;
 	}
-	.mi-arrow { color: #a58b6e; font-size: 32rpx; }
-	.about { margin-top: 26rpx; padding: 28rpx 30rpx; background: #eee6da; border-radius: 18rpx; }
-	.about-title { display: block; font-size: 26rpx; font-weight: 600; margin-bottom: 10rpx; }
-	.about-text { font-size: 22rpx; color: #685e52; line-height: 1.9; }
-	.version { display: block; text-align: center; margin-top: 30rpx; font-size: 20rpx; color: #b3a795; }
+	.mi-arrow { color: $gold-deep; font-size: 32rpx; }
+	.about { margin-top: $sp-5; padding: $sp-5; background: $paper3; border-radius: $r-card; }
+	.about-title { display: block; font-size: $fs-item; font-weight: 600; margin-bottom: $sp-1; color: $ink; }
+	.about-text { font-size: $fs-meta; color: $text-2; line-height: 1.9; }
+	.version { display: block; text-align: center; margin-top: $sp-6; font-size: $fs-caption; color: #b3a795; }
 </style>

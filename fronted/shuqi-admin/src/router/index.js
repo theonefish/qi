@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { getToken } from '../api/http'
+import { getToken, getRole } from '../api/http'
 
 const routes = [
   { path: '/login', component: () => import('../views/Login.vue') },
@@ -11,7 +11,6 @@ const routes = [
       { path: 'overview', component: () => import('../views/Overview.vue'), meta: { title: '数据总览' } },
       { path: 'chapters', component: () => import('../views/ChapterList.vue'), meta: { title: '章节管理' } },
       { path: 'chapters/:id/edit', component: () => import('../views/ChapterEdit.vue'), meta: { title: '章节编辑' } },
-      { path: 'chapters/:id/flow', component: () => import('../views/FlowEdit.vue'), meta: { title: '分支编排' } },
       { path: 'artifacts', component: () => import('../views/ArtifactList.vue'), meta: { title: '藏品管理' } },
       { path: 'artifacts/new', component: () => import('../views/ArtifactEdit.vue'), meta: { title: '新增藏品' } },
       { path: 'artifacts/:id/edit', component: () => import('../views/ArtifactEdit.vue'), meta: { title: '藏品编辑' } },
@@ -31,7 +30,13 @@ const routes = [
       { path: 'motifs', component: () => import('../views/MotifList.vue'), meta: { title: '纹饰资料' } },
       { path: 'motifs/new', component: () => import('../views/MotifEdit.vue'), meta: { title: '新增纹饰' } },
       { path: 'motifs/:id/edit', component: () => import('../views/MotifEdit.vue'), meta: { title: '纹饰编辑' } },
-      { path: 'media', component: () => import('../views/MediaLibrary.vue'), meta: { title: '媒体资源' } }
+      { path: 'media', component: () => import('../views/MediaLibrary.vue'), meta: { title: '媒体资源' } },
+      { path: 'feedbacks', component: () => import('../views/FeedbackList.vue'), meta: { title: '意见反馈' } },
+      {
+        path: 'users',
+        component: () => import('../views/AdminUserList.vue'),
+        meta: { title: '管理员账号', superAdmin: true }
+      }
     ]
   }
 ]
@@ -41,10 +46,13 @@ const router = createRouter({
   routes
 })
 
-// 登录守卫（AC-09：未登录不能访问后台管理功能）
+// 登录守卫（AC-09：未登录不能访问后台管理功能）；超管页面额外校验角色
 router.beforeEach((to) => {
   if (to.path !== '/login' && !getToken()) {
     return '/login'
+  }
+  if (to.meta.superAdmin && getRole() !== 1) {
+    return '/overview'
   }
 })
 

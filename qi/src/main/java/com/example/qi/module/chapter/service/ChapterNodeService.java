@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.example.qi.common.BusinessException;
 import com.example.qi.common.ContentStatus;
 import com.example.qi.common.NodeType;
+import com.example.qi.module.chapter.dto.BranchCreateRequest;
 import com.example.qi.module.chapter.dto.NodeSaveRequest;
 import com.example.qi.module.chapter.entity.ChapterNode;
 import com.example.qi.module.chapter.entity.NodeChoice;
@@ -33,7 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -60,11 +63,13 @@ public class ChapterNodeService {
     private final InheritorMapper inheritorMapper;
     private final TimelineEventMapper timelineEventMapper;
     private final MediaAssetMapper mediaAssetMapper;
+    private final ChapterFlowService chapterFlowService;
 
     public record NodeDetail(ChapterNode node, NodeQuote quote,
                              List<NodeEventRelation> eventRefs,
                              List<NodeCraftRelation> craftRefs,
-                             List<NodeMediaRelation> mediaRefs) {
+                             List<NodeMediaRelation> mediaRefs,
+                             List<NodeChoice> choices) {
     }
 
     /** 节点基础信息列表（不含扩展数据），按配置顺序（6.13：节点按后台配置顺序展示） */
@@ -95,7 +100,12 @@ public class ChapterNodeService {
         List<NodeMediaRelation> mediaRefs = mediaRelationMapper.selectList(Wrappers.<NodeMediaRelation>lambdaQuery()
                 .eq(NodeMediaRelation::getNodeId, nodeId)
                 .orderByAsc(NodeMediaRelation::getSortOrder));
-        return new NodeDetail(node, quote, eventRefs, craftRefs, mediaRefs);
+        // 分支选项随详情一并返回：后台改由节点表单维护选项，不再依赖图编排接口
+        List<NodeChoice> choices = choiceMapper.selectList(Wrappers.<NodeChoice>lambdaQuery()
+                .eq(NodeChoice::getNodeId, nodeId)
+                .orderByAsc(NodeChoice::getSortOrder)
+                .orderByAsc(NodeChoice::getId));
+        return new NodeDetail(node, quote, eventRefs, craftRefs, mediaRefs, choices);
     }
 
     /** 新增或编辑节点（含扩展数据整体替换） */
@@ -143,6 +153,134 @@ public class ChapterNodeService {
         log.info("节点保存成功：chapterId={} nodeId={} type={} 操作={}",
                 chapterId, node.getId(), type, request.getId() == null ? "新增" : "更新");
         return node.getId();
+    }
+
+    /**
+     * 一键创建分支剧情（向导提交）。
+     * 一个事务内完成：按分叉位置腾出排序号 → 建分支节点与选项 → 前序节点接到分支 →
+     * 可选地把各路线末端汇合到指定节点，任何一步失败都整体回滚，不留半成品。
+     */
+    @Transactional
+    public Long createBranch(Long chapterId, BranchCreateRequest request) {
+        requireChapter(chapterId);
+        List<BranchCreateRequest.ChoiceItem> choices = request.getChoices();
+        if (choices == null || choices.size() < 2) {
+            throw new BusinessException("分支至少需要两个选项");
+        }
+        Set<Long> targets = new HashSet<>();
+        for (BranchCreateRequest.ChoiceItem c : choices) {
+            if (!StringUtils.hasText(c.getLabel())) {
+                throw new BusinessException("选项按钮文案不能为空");
+            }
+            ChapterNode target = nodeMapper.selectById(c.getTargetNodeId());
+            if (target == null || !target.getChapterId().equals(chapterId)) {
+                throw new BusinessException("选项目标节点不存在或不属于该章节");
+            }
+            if (!targets.add(c.getTargetNodeId())) {
+                throw new BusinessException("多个选项不能指向同一目标（请合并选项）");
+            }
+        }
+
+        ChapterNode anchor = null;
+        if (request.getAnchorNodeId() != null) {
+            anchor = nodeMapper.selectById(request.getAnchorNodeId());
+            if (anchor == null || !anchor.getChapterId().equals(chapterId)) {
+                throw new BusinessException("分叉位置节点不存在或不属于该章节");
+            }
+            // 分支节点自身没有默认流向，不能再作为分叉起点
+            if ("BRANCH".equals(anchor.getNodeType())) {
+                throw new BusinessException("分支节点后面不能再分叉，请选择普通节点作为分叉位置");
+            }
+        }
+
+        ChapterNode merge = null;
+        if (request.getMergeNodeId() != null) {
+            merge = nodeMapper.selectById(request.getMergeNodeId());
+            if (merge == null || !merge.getChapterId().equals(chapterId)) {
+                throw new BusinessException("汇合点不存在或不属于该章节");
+            }
+            if (merge.getId().equals(request.getAnchorNodeId())) {
+                throw new BusinessException("汇合点不能与分叉位置相同");
+            }
+        }
+
+        // 先按插入前的结构算出各路线末端：新分支插队会改变默认链，必须先算。
+        // 其他选项的目标节点视为路线边界，防止一条路线顺着默认链串进隔壁路线。
+        List<ChapterNode> before = listByChapter(chapterId);
+        Map<Long, Long> endToMerge = new LinkedHashMap<>();
+        if (merge != null) {
+            for (BranchCreateRequest.ChoiceItem c : choices) {
+                Set<Long> otherTargets = new HashSet<>();
+                for (BranchCreateRequest.ChoiceItem o : choices) {
+                    if (!o.getTargetNodeId().equals(c.getTargetNodeId())) {
+                        otherTargets.add(o.getTargetNodeId());
+                    }
+                }
+                Long endId = chapterFlowService.findPathEnd(c.getTargetNodeId(), before, otherTargets);
+                if (endId != null) {
+                    endToMerge.put(endId, merge.getId());
+                }
+            }
+        }
+
+        // 插入位置：分叉位置之后；从章节开头分叉则排最前
+        int insertSort = anchor == null
+                ? (before.isEmpty() ? 1 : before.get(0).getSortOrder())
+                : anchor.getSortOrder() + 1;
+        for (ChapterNode n : before) {
+            if (n.getSortOrder() != null && n.getSortOrder() >= insertSort) {
+                nodeMapper.update(null, Wrappers.<ChapterNode>lambdaUpdate()
+                        .eq(ChapterNode::getId, n.getId())
+                        .set(ChapterNode::getSortOrder, n.getSortOrder() + 1));
+            }
+        }
+
+        ChapterNode branch = new ChapterNode();
+        branch.setChapterId(chapterId);
+        branch.setNodeType("BRANCH");
+        branch.setTitle(request.getTitle());
+        branch.setContent(request.getContent());
+        branch.setNextNodeId(null);
+        branch.setFlowPos(null);
+        branch.setSortOrder(insertSort);
+        nodeMapper.insert(branch);
+
+        int order = 0;
+        for (BranchCreateRequest.ChoiceItem c : choices) {
+            NodeChoice choice = new NodeChoice();
+            choice.setNodeId(branch.getId());
+            choice.setLabel(c.getLabel());
+            choice.setTargetNodeId(c.getTargetNodeId());
+            choice.setSortOrder(order++);
+            choiceMapper.insert(choice);
+        }
+
+        // 前序节点显式接到分支点
+        if (anchor != null) {
+            nodeMapper.update(null, Wrappers.<ChapterNode>lambdaUpdate()
+                    .eq(ChapterNode::getId, anchor.getId())
+                    .set(ChapterNode::getNextNodeId, branch.getId()));
+        }
+
+        // 自动汇合：各路线末端指向汇合点（分支节点与汇合点自身跳过）
+        for (Map.Entry<Long, Long> e : endToMerge.entrySet()) {
+            Long endId = e.getKey();
+            Long mergeId = e.getValue();
+            if (endId.equals(mergeId) || endId.equals(request.getAnchorNodeId())) {
+                continue;
+            }
+            ChapterNode end = nodeMapper.selectById(endId);
+            if (end == null || "BRANCH".equals(end.getNodeType())) {
+                continue;
+            }
+            nodeMapper.update(null, Wrappers.<ChapterNode>lambdaUpdate()
+                    .eq(ChapterNode::getId, endId)
+                    .set(ChapterNode::getNextNodeId, mergeId));
+        }
+
+        log.info("分支剧情创建：chapterId={} branchId={} 分叉位置={} 汇合点={} 选项数={}",
+                chapterId, branch.getId(), request.getAnchorNodeId(), request.getMergeNodeId(), choices.size());
+        return branch.getId();
     }
 
     /** 删除节点：扩展数据物理删除、分支关系级联清理、节点逻辑删除（7.3：删除草稿） */

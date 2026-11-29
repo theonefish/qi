@@ -1,25 +1,22 @@
 <template>
 	<view class="page">
-		<view class="fav-item" v-for="f in list" :key="f.targetId" @click="goDetail(f.targetId)">
-			<image v-if="f.mainImageUrl" :src="full(f.mainImageUrl)" class="fi-img" mode="aspectFill" />
-			<view v-else class="fi-img fi-fallback"><text>藏</text></view>
-			<view class="fi-info">
-				<text class="fi-name">{{ f.name }}</text>
-				<text class="fi-time">收藏于 {{ formatTime(f.favoriteTime) }}</text>
-			</view>
-			<text class="fi-arrow">›</text>
-		</view>
+		<page-head title="我的收藏" sub="收藏的藏品会出现在这里" compact />
 
-		<view class="empty" v-if="loaded && list.length === 0">
-			<text class="empty-text">还没有收藏藏品，去藏品页看看吧</text>
-		</view>
+		<media-row v-for="f in list" :key="f.targetId"
+			:image="f.mainImageUrl ? full(f.mainImageUrl) : ''"
+			:title="f.name"
+			:sub="'收藏于 ' + formatTime(f.favoriteTime)"
+			fallback-char="藏"
+			@select="goDetail(f.targetId)" />
+
+		<empty-state v-if="loaded && list.length === 0" text="还没有收藏藏品，去藏品页看看吧" />
 	</view>
 </template>
 
 <script setup>
 	import { ref } from 'vue';
 	import { onShow } from '@dcloudio/uni-app';
-	import { api, fullUrl, full } from '../../utils/api.js';
+	import { api, full } from '../../utils/api.js';
 	import { anonymousId } from '../../utils/visitor.js';
 
 	const list = ref([]);
@@ -44,17 +41,5 @@
 </script>
 
 <style lang="scss" scoped>
-	.page { padding: 24rpx 32rpx 50rpx; }
-	.fav-item {
-		display: flex; align-items: center; gap: 22rpx; background: $paper2;
-		border: 1rpx solid $line; border-radius: 18rpx; padding: 20rpx; margin-bottom: 20rpx;
-	}
-	.fi-img { width: 140rpx; height: 120rpx; border-radius: 14rpx; flex-shrink: 0; background: #e8dfd2; }
-	.fi-fallback { display: grid; place-items: center; color: #a07b4d; font-size: 40rpx; }
-	.fi-info { flex: 1; }
-	.fi-name { display: block; font-size: 28rpx; font-weight: 600; }
-	.fi-time { display: block; font-size: 20rpx; color: $muted; margin-top: 8rpx; }
-	.fi-arrow { color: #a58b6e; font-size: 34rpx; }
-	.empty { text-align: center; padding: 140rpx 0; }
-	.empty-text { color: $muted; font-size: 24rpx; }
+	.page { padding: $sp-5 $gutter $sp-8; }
 </style>

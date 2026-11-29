@@ -1,9 +1,11 @@
 // 管理端接口清单（与 qi/docs/API.md 对应）
-import http from './http'
+import http, { BASE_URL } from './http'
 
 export const authApi = {
   login: (data) => http.post('/admin/auth/login', data),
-  logout: () => http.post('/admin/auth/logout')
+  logout: () => http.post('/admin/auth/logout'),
+  // 修改自己的密码（所有管理员可用，需原密码）
+  changePassword: (data) => http.put('/admin/auth/password', data)
 }
 
 export const statsApi = {
@@ -13,7 +15,9 @@ export const statsApi = {
 
 export const categoryApi = {
   list: () => http.get('/admin/artifact-categories'),
-  create: (name) => http.post('/admin/artifact-categories', { name })
+  create: (data) => http.post('/admin/artifact-categories', data),
+  update: (id, data) => http.put(`/admin/artifact-categories/${id}`, data),
+  remove: (id) => http.delete(`/admin/artifact-categories/${id}`)
 }
 
 export const artifactApi = {
@@ -30,7 +34,9 @@ export const artifactApi = {
 }
 
 export const mediaApi = {
-  page: (params) => http.get('/admin/media', { params })
+  page: (params) => http.get('/admin/media', { params }),
+  rename: (id, name) => http.put(`/admin/media/${id}/name`, null, { params: { name } }),
+  remove: (id) => http.delete(`/admin/media/${id}`)
 }
 
 export const chapterApi = {
@@ -42,7 +48,9 @@ export const chapterApi = {
   publish: (id, modifySummary) => http.post(`/admin/chapters/${id}/publish`, { modifySummary }),
   offShelf: (id) => http.post(`/admin/chapters/${id}/off-shelf`),
   setRelations: (id, targets) => http.put(`/admin/chapters/${id}/relations`, { targets }),
-  publishRecords: (id) => http.get(`/admin/chapters/${id}/publish-records`)
+  publishRecords: (id) => http.get(`/admin/chapters/${id}/publish-records`),
+  // 一键创建分支剧情：建分支+选项+接前序+自动汇合，服务端单事务完成
+  createBranch: (id, data) => http.post(`/admin/chapters/${id}/branch`, data)
 }
 
 export const nodeApi = {
@@ -53,14 +61,6 @@ export const nodeApi = {
   remove: (chapterId, nodeId) => http.delete(`/admin/chapters/${chapterId}/nodes/${nodeId}`),
   move: (chapterId, nodeId, direction) =>
     http.post(`/admin/chapters/${chapterId}/nodes/${nodeId}/move?direction=${direction}`)
-}
-
-// 分支编排（分支叙事设计稿 §7.4）：画布数据、坐标批量保存、流向覆盖连线
-export const flowApi = {
-  get: (chapterId) => http.get(`/admin/chapters/${chapterId}/flow`),
-  saveLayout: (chapterId, items) => http.put(`/admin/chapters/${chapterId}/flow-layout`, { items }),
-  setNext: (chapterId, nodeId, targetNodeId) =>
-    http.put(`/admin/chapters/${chapterId}/nodes/${nodeId}/next`, { targetNodeId })
 }
 
 export const craftApi = {
@@ -123,8 +123,24 @@ export const motifApi = {
   offShelf: (id) => http.post(`/admin/motifs/${id}/off-shelf`)
 }
 
+// 意见反馈（FR-12 补充）：分页查看、回复、删除
+export const feedbackApi = {
+  page: (params) => http.get('/admin/feedbacks', { params }),
+  reply: (id, reply) => http.post(`/admin/feedbacks/${id}/reply`, { reply }),
+  remove: (id) => http.delete(`/admin/feedbacks/${id}`)
+}
+
+// 管理员账号维护（仅超级管理员，后端另有角色校验）
+export const adminUserApi = {
+  list: () => http.get('/admin/users'),
+  create: (data) => http.post('/admin/users', data),
+  update: (id, data) => http.put(`/admin/users/${id}`, data),
+  resetPassword: (id, password) => http.put(`/admin/users/${id}/password`, { password }),
+  remove: (id) => http.delete(`/admin/users/${id}`)
+}
+
 // 上传接口由 el-upload 直接调用，这里提供地址与请求头
 export const uploadConfig = {
-  action: 'http://localhost:8080/admin/media/upload',
+  action: BASE_URL + '/admin/media/upload',
   headers: () => ({ Authorization: localStorage.getItem('shuqi_admin_token') || '' })
 }

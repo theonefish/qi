@@ -32,17 +32,16 @@
 			<text class="cc-arrow">›</text>
 		</view>
 
-		<view class="empty" v-if="!loading && list.length === 0">
-			<text class="empty-text">暂无已发布章节，请先在后台发布内容</text>
-		</view>
+		<empty-state v-if="!loading && list.length === 0" text="暂无已发布章节，请先在后台发布内容" />
 	</view>
 </template>
 
 <script setup>
 	import { ref, computed } from 'vue';
 	import { onShow, onPullDownRefresh } from '@dcloudio/uni-app';
-	import { api, fullUrl, full } from '../../utils/api.js';
+	import { api, full } from '../../utils/api.js';
 	import { anonymousId, report } from '../../utils/visitor.js';
+	import { chapterOrderAt } from '../../utils/chapter.js';
 
 	const list = ref([]);
 	const loading = ref(false);
@@ -56,13 +55,9 @@
 		return String(n || 0).padStart(2, '0');
 	}
 
-	// 正章序号：按列表内正章的先后顺序编号（序章不占章号）
+	// 正章序号：与参观进度页共用同一口径（utils/chapter.js）
 	function chapterOrder(idx) {
-		let order = 0;
-		for (let i = 0; i <= idx; i++) {
-			if (list.value[i].chapterType === 1) order++;
-		}
-		return order;
+		return chapterOrderAt(list.value, idx);
 	}
 
 	async function load() {
@@ -117,39 +112,40 @@
 </script>
 
 <style lang="scss" scoped>
-	.page { padding: 24rpx 32rpx 50rpx; }
+	.page { padding: $sp-5 $gutter $sp-7; }
 	.summary-card {
-		background: linear-gradient(135deg, #3b2924, #754337); color: #fbf0dd;
-		border-radius: 22rpx; padding: 34rpx 36rpx; display: flex; align-items: center; justify-content: space-between;
+		background: $grad-ink; color: $cream; border-radius: $r-hero;
+		padding: $sp-6 $sp-6; display: flex; align-items: center; justify-content: space-between;
 	}
-	.sc-num { display: block; font-size: 52rpx; font-weight: 600; font-variant-numeric: tabular-nums; }
-	.sc-label { display: block; font-size: 20rpx; color: #d9c1a0; margin-top: 6rpx; }
+	.sc-num { display: block; font-size: $fs-display; font-weight: 600; font-variant-numeric: tabular-nums; }
+	.sc-label { display: block; font-size: $fs-caption; color: $cream-2; margin-top: $sp-1; }
 	.guide-btn {
 		background: rgba(255, 245, 232, .14); border: 1rpx solid rgba(237, 213, 175, .5);
-		color: #fbf0dd; font-size: 24rpx; border-radius: 40rpx; padding: 4rpx 26rpx; line-height: 2;
+		color: $cream; font-size: $fs-meta; border-radius: $r-pill; padding: 4rpx $sp-5; line-height: 2;
 	}
 	.chapter-card {
-		margin-top: 26rpx; background: $paper2; border: 1rpx solid $line; border-radius: 20rpx;
-		display: flex; align-items: center; padding: 22rpx; position: relative;
+		margin-top: $sp-5; background: $card-bg; border: $card-border; border-radius: $r-card;
+		display: flex; align-items: center; padding: $sp-4; position: relative;
 	}
 	.chapter-card.highlight { border-color: $red2; box-shadow: 0 0 0 4rpx rgba(156, 73, 57, .18); }
-	.cc-cover { width: 170rpx; height: 130rpx; border-radius: 14rpx; overflow: hidden; flex-shrink: 0; background: #e8dfd2; }
+	.cc-cover { width: 170rpx; height: 130rpx; border-radius: $r-thumb; overflow: hidden; flex-shrink: 0; background: #e8dfd2; }
 	.cc-img { width: 100%; height: 100%; }
 	.cc-fallback {
-		width: 100%; height: 100%; display: grid; place-items: center;
-		background: radial-gradient(ellipse at 70% 30%, #a75c42, #351b1b);
+		width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+		background: $grad-red;
 	}
-	.cc-no { color: #e8c99a; font-size: 40rpx; font-family: Georgia, serif; }
-	.cc-info { flex: 1; margin: 0 18rpx; overflow: hidden; }
-	.cc-tags { display: flex; gap: 10rpx; margin-bottom: 8rpx; }
-	.tag { font-size: 18rpx; padding: 2rpx 14rpx; border-radius: 20rpx; }
+	.cc-no { color: #e8c99a; font-size: $fs-title; font-family: Georgia, serif; }
+	.cc-info { flex: 1; margin: 0 $sp-3; overflow: hidden; }
+	.cc-tags { display: flex; gap: $sp-1; margin-bottom: $sp-1; }
+	.tag { font-size: $fs-kicker; padding: 2rpx 14rpx; border-radius: $r-pill; }
 	.tag-prologue { background: #e9e0cf; color: #6e5f4e; }
 	.tag-main { background: rgba(118, 45, 37, .1); color: $red; }
 	.tag-done { background: rgba(95, 118, 94, .14); color: $green; }
-	.tag-read { background: rgba(181, 138, 74, .14); color: #8d6a35; }
-	.cc-title { display: block; font-size: 30rpx; font-weight: 600; }
-	.cc-sub { display: block; font-size: 22rpx; color: $muted; margin-top: 6rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-	.cc-arrow { color: #a58b6e; font-size: 34rpx; }
-	.empty { text-align: center; padding: 120rpx 0; }
-	.empty-text { color: $muted; font-size: 24rpx; }
+	.tag-read { background: rgba(181, 138, 74, .14); color: $gold-deep; }
+	.cc-title { display: block; font-size: $fs-section; font-weight: 600; color: $ink; }
+	.cc-sub {
+		display: block; font-size: $fs-meta; color: $muted; margin-top: $sp-1;
+		overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+	}
+	.cc-arrow { color: $gold-deep; font-size: 34rpx; }
 </style>
