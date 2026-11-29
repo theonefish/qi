@@ -16,7 +16,7 @@
       </div>
     </template>
 
-    <el-table :data="list" size="small" v-loading="loading">
+    <el-table :data="list" size="small" v-loading="loading" empty-text="暂无访客反馈">
       <el-table-column prop="id" label="ID" width="60" />
       <el-table-column prop="content" label="反馈内容" min-width="260" show-overflow-tooltip />
       <el-table-column prop="contact" label="联系方式" width="140" show-overflow-tooltip />
@@ -41,8 +41,10 @@
       </el-table-column>
     </el-table>
 
-    <el-pagination background layout="prev, pager, next, total" :total="total" :page-size="pageSize"
-      v-model:current-page="pageNum" @current-change="load(false)" style="margin-top: 16px" />
+    <el-pagination background layout="prev, pager, next, total, sizes" :total="total"
+        v-model:page-size="pageSize" :page-sizes="[10, 20, 50]"
+      v-model:current-page="pageNum" @current-change="load(false)" @size-change="load(true)"
+      style="margin-top: 16px" />
   </el-card>
 
   <!-- 回复弹窗 -->
@@ -71,7 +73,7 @@
   const list = ref([])
   const total = ref(0)
   const pageNum = ref(1)
-  const pageSize = 10
+  const pageSize = ref(10)
   const statusFilter = ref(-1)
   const keyword = ref('')
   const loading = ref(false)
@@ -87,7 +89,7 @@
     try {
       const page = await feedbackApi.page({
         pageNum: pageNum.value,
-        pageSize,
+        pageSize: pageSize.value,
         status: statusFilter.value === -1 ? null : statusFilter.value,
         keyword: keyword.value || null
       })

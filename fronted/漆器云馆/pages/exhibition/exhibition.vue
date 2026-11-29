@@ -11,7 +11,8 @@
 				<swiper-item v-for="(a, i) in list" :key="a.id">
 					<view class="slide" @click="goDetail(a.id)">
 						<view class="spotlight"></view>
-						<image v-if="a.mainImageUrl" class="art-img" :src="full(a.mainImageUrl)" mode="aspectFit" />
+						<image v-if="a.mainImageUrl" class="art-img" :src="full(a.mainImageUrl)" mode="aspectFit"
+							@click.stop="previewArtifact(a.mainImageUrl)" />
 						<view v-else class="art-img art-fallback"><text>藏</text></view>
 						<view class="pedestal"></view>
 						<text class="art-name">{{ a.name }}</text>
@@ -31,7 +32,9 @@
 			</view>
 		</view>
 
-		<empty-state v-if="!loading && list.length === 0" text="暂无已发布藏品" />
+		<empty-state v-if="!loading && loadError && list.length === 0" text="藏品加载失败，请检查网络后重试"
+			action-text="重新加载" @action="loadList" />
+		<empty-state v-else-if="!loading && list.length === 0" text="暂无已发布藏品" />
 
 		<!-- 藏品故事：沿用章节介绍的叙述版式（白色内容卡 + 分割线 + 正文） -->
 		<view class="story" v-if="currentArtifact">
@@ -53,6 +56,26 @@
 				<text class="story-empty" v-else>这件藏品的故事还在整理中。</text>
 			</view>
 
+			<!-- 折叠区块：工艺说明 / 纹饰寓意（数据已有，鉴赏页补齐展示维度） -->
+			<view class="fold" v-if="detail && detail.craftDesc">
+				<view class="fold-head" @click="toggleFold('craft')">
+					<text class="fold-title">工艺说明</text>
+					<text class="fold-caret">{{ folds.craft ? '︿' : '﹀' }}</text>
+				</view>
+				<view class="fold-body" v-if="folds.craft">
+					<rich-terms :text="detail.craftDesc" :term-map="termMap" @term="openTerm" />
+				</view>
+			</view>
+			<view class="fold" v-if="detail && detail.motifMeaning">
+				<view class="fold-head" @click="toggleFold('motif')">
+					<text class="fold-title">纹饰寓意</text>
+					<text class="fold-caret">{{ folds.motif ? '︿' : '﹀' }}</text>
+				</view>
+				<view class="fold-body" v-if="folds.motif">
+					<rich-terms :text="detail.motifMeaning" :term-map="termMap" @term="openTerm" />
+				</view>
+			</view>
+
 			<view class="story-source" v-if="detail && detail.source">
 				<text>资料来源：{{ detail.source }}</text>
 			</view>
@@ -62,16 +85,22 @@
 			</view>
 		</view>
 
+		<!-- 触底加载状态提示 -->
+		<view class="list-status" v-if="list.length" @click="!finished && loadMore()">
+			<text>{{ finished ? '已浏览全部藏品' : (loadingMore ? '加载中…' : '上滑加载更多') }}</text>
+		</view>
+
 		<!-- 术语释义卡：点击故事中的术语词弹出 -->
 		<term-sheet :term="termPopup" @close="termPopup = null" />
 	</view>
 </template>
 
 <script setup>
-	import { ref, computed } from 'vue';
-	import { onLoad } from '@dcloudio/uni-app';
+	import { ref, reactive, computed } from 'vue';
+	import { onLoad, onShow, onReachBottom } from '@dcloudio/uni-app';
 	import { api, full } from '../../utils/api.js';
 	import { collectTermIdsFromHtml } from '../../utils/term.js';
+	import { goPage } from '../../utils/nav.js';
 
 	const list = ref([]);
 	const catMap = ref({});
@@ -80,6 +109,19 @@
 	const termMap = ref({});
 	const termPopup = ref(null);
 	const loading = ref(false);
+	/** 列表加载失败标记：区分「没有藏品」与「请求失败」，失败时提供重试 */
+	const loadError = ref(false);
+	// 触底分页：鉴赏列表超过 20 件时滑动到底部继续加载
+	const pageNum = ref(1);
+	const pageSize = 20;
+	const finished = ref(false);
+	const loadingMore = ref(false);
+	// 折叠区块展开状态（切换藏品时保持用户偏好）
+	const folds = reactive({ craft: false, motif: false });
+
+	function toggleFold(key) {
+		folds[key] = !folds[key];
+	}
 
 	/** 当前展示的藏品（列表项，含主图/名称/年代） */
 	const currentArtifact = computed(() => list.value[current.value] || null);
@@ -133,24 +175,68 @@
 
 	async function loadList() {
 		loading.value = true;
+		loadError.value = false;
 		try {
 			const [page, cats] = await Promise.all([
-				api.artifacts({ pageNum: 1, pageSize: 20 }),
+				api.artifacts({ pageNum: 1, pageSize }),
 				api.artifactCategories()
 			]);
 			list.value = (page && page.list) || [];
+			const total = (page && page.total) || 0;
+			pageNum.value = 1;
+			finished.value = list.value.length >= total;
 			const map = {};
 			(cats || []).forEach((c) => { map[c.id] = c.name; });
 			catMap.value = map;
 			if (list.value.length) loadDetail(list.value[0].id);
-		} catch (e) { /* request 已提示 */ } finally {
+		} catch (e) {
+			// 失败不再伪装成「暂无藏品」，保留重试入口
+			loadError.value = true;
+		} finally {
 			loading.value = false;
 		}
 	}
 
+	/** 触底加载更多：藏品超过 20 件时不再只能看前 20 件（盘点 #4） */
+	async function loadMore() {
+		if (finished.value || loadingMore.value || loading.value || loadError.value) return;
+		loadingMore.value = true;
+		try {
+			const page = await api.artifacts({ pageNum: pageNum.value + 1, pageSize });
+			const batch = (page && page.list) || [];
+			const total = (page && page.total) || 0;
+			list.value = list.value.concat(batch);
+			pageNum.value += 1;
+			finished.value = list.value.length >= total || batch.length < pageSize;
+		} catch (e) { /* 加载更多失败静默，用户可再次触底重试 */ } finally {
+			loadingMore.value = false;
+		}
+	}
+
+	/** 切回 tab 的静默刷新：藏品上下架、新内容可见；失败保留旧列表，不打断当前浏览位置 */
+	async function refreshSilently() {
+		try {
+			const [page, cats] = await Promise.all([
+				api.artifacts({ pageNum: 1, pageSize }),
+				api.artifactCategories()
+			]);
+			const next = (page && page.list) || [];
+			list.value = next;
+			const total = (page && page.total) || 0;
+			pageNum.value = 1;
+			finished.value = next.length >= total;
+			const map = {};
+			(cats || []).forEach((c) => { map[c.id] = c.name; });
+			catMap.value = map;
+			if (current.value >= next.length) current.value = next.length ? next.length - 1 : 0;
+			detail.value = null;
+			loadDetail(currentArtifact.value && currentArtifact.value.id);
+		} catch (e) { /* 静默刷新失败保留旧列表 */ }
+	}
+
 	function onChange(e) {
 		current.value = e.detail.current;
-		detail.value = null;
+		// 不再先置空 detail：旧故事保留到新详情到达，避免故事区白屏闪烁
 		loadDetail(currentArtifact.value && currentArtifact.value.id);
 	}
 
@@ -159,7 +245,6 @@
 		if (!list.value.length) return;
 		const total = list.value.length;
 		current.value = (current.value + dir + total) % total;
-		detail.value = null;
 		loadDetail(currentArtifact.value && currentArtifact.value.id);
 	}
 
@@ -176,17 +261,48 @@
 	}
 
 	function goDetail(id) {
-		if (id) uni.navigateTo({ url: '/pages/artifact/artifact?id=' + id });
+		if (id) goPage('/pages/artifact/artifact?id=' + id);
+	}
+
+	/** 鉴赏大图全屏预览（阻止冒泡，不触发进详情） */
+	function previewArtifact(url) {
+		if (url) uni.previewImage({ urls: [full(url)] });
 	}
 
 	onLoad(() => {
 		loadList();
+	});
+
+	onShow(() => {
+		// 首次进入由 onLoad 加载；之后每次切回 tab 静默刷新已加载列表
+		if (list.value.length) {
+			refreshSilently();
+		} else if (!loading.value) {
+			loadList();
+		}
+	});
+
+	onReachBottom(() => {
+		loadMore();
 	});
 </script>
 
 <style lang="scss" scoped>
 	/* 鉴赏页为深色展厅特例：主色取漆器金与墨褐，不套用米纸底 */
 	.page { min-height: 100vh; background: #16100d; padding-bottom: $sp-8; }
+
+	/* 折叠区块（工艺说明 / 纹饰寓意） */
+	.fold {
+		margin: $sp-3 $gutter 0; background: #fffdf8; border-radius: $r-card; overflow: hidden;
+	}
+	.fold-head { display: flex; justify-content: space-between; align-items: center; padding: $sp-4 $sp-5; }
+	.fold-title { font-size: $fs-item; font-weight: 600; color: $ink; }
+	.fold-caret { font-size: $fs-caption; color: $muted; }
+	.fold-body { padding: 0 $sp-5 $sp-4; }
+	.list-status {
+		text-align: center; padding: $sp-4 0 $sp-1;
+	}
+	.list-status text { font-size: $fs-caption; color: rgba(232, 201, 154, .55); }
 
 	.stage { position: relative; height: 900rpx; box-sizing: border-box; padding: 24rpx 32rpx 0; }
 	.stage-top { display: flex; justify-content: space-between; align-items: baseline; padding: 0 8rpx; }

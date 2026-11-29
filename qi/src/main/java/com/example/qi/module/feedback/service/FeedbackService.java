@@ -41,12 +41,13 @@ public class FeedbackService {
         return f.getId();
     }
 
-    /** 访客自己的反馈列表（含回复），时间倒序 */
+    /** 访客自己的反馈列表（含回复），时间倒序；上限 50 条防无界增长，完整记录后台可查 */
     public List<AppFeedbackView> listByAnonymous(String anonymousId) {
         return feedbackMapper.selectList(Wrappers.<Feedback>lambdaQuery()
                         .eq(Feedback::getAnonymousId, anonymousId)
                         .orderByDesc(Feedback::getCreateTime)
-                        .orderByDesc(Feedback::getId)).stream()
+                        .orderByDesc(Feedback::getId)
+                        .last("LIMIT 50")).stream()
                 .map(f -> new AppFeedbackView(f.getId(), f.getContent(), f.getContact(),
                         f.getReply(), f.getStatus(), f.getCreateTime()))
                 .toList();

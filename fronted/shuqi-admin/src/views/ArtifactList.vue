@@ -16,7 +16,7 @@
     </el-card>
 
     <el-card shadow="never">
-      <el-table :data="list" v-loading="loading" stripe>
+      <el-table :data="list" v-loading="loading" stripe empty-text="暂无藏品，点击其他页面的「新增」创建">
         <el-table-column prop="id" label="ID" width="64" />
         <el-table-column label="主图" width="88">
           <template #default="{ row }">
@@ -52,8 +52,9 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination background layout="prev, pager, next, total" :total="total" :page-size="pageSize"
-        v-model:current-page="pageNum" @current-change="load(false)" style="margin-top: 16px" />
+      <el-pagination background layout="prev, pager, next, total, sizes" :total="total"
+        v-model:page-size="pageSize" :page-sizes="[10, 20, 50]" v-model:current-page="pageNum"
+        @current-change="load(false)" @size-change="load(true)" style="margin-top: 16px" />
     </el-card>
 
     <el-dialog v-model="publishVisible" title="发布藏品" width="480px">
@@ -79,11 +80,11 @@
   const list = ref([])
   const total = ref(0)
   const pageNum = ref(1)
-  const pageSize = 10
+  const pageSize = ref(10)
   const loading = ref(false)
   const publishing = ref(false)
   const categories = ref([])
-  const catMap = {}
+  const catMap = reactive({})
 
   const filters = reactive({ name: '', categoryId: null, status: null })
 
@@ -111,7 +112,7 @@
     try {
       const page = await artifactApi.page({
         pageNum: pageNum.value,
-        pageSize,
+        pageSize: pageSize.value,
         name: filters.name || undefined,
         categoryId: filters.categoryId ?? undefined,
         status: filters.status ?? undefined
@@ -173,7 +174,11 @@
   }
 
   async function remove(row) {
-    await ElMessageBox.confirm(`删除草稿「${row.name}」？`, '删除', { type: 'warning' })
+    // 文案随状态变化：已发布藏品删除会直接影响小程序展示
+    const tip = row.status === 1
+      ? `藏品「${row.name}」当前为已发布状态，删除后小程序立即不可见且不可恢复，确认删除？`
+      : `删除藏品「${row.name}」？其关联关系将一并清理，不可恢复。`
+    await ElMessageBox.confirm(tip, '删除藏品', { type: 'warning' })
     await artifactApi.remove(row.id)
     ElMessage.success('已删除')
     load(false)

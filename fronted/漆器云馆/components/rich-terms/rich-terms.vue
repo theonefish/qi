@@ -2,9 +2,13 @@
 	<!-- 术语富文本：按段落解析成行内 text，术语与前后文字同行，点击弹释义 -->
 	<view class="rich-terms">
 		<template v-for="(block, bi) in blocks" :key="bi">
-			<!-- 图片：宽度/对齐由后台正文设置，用行内样式控制，保持与文字节点同级 -->
-			<image v-if="block.type === 'image'" class="rt-img" :src="fullUrl(block.src)" mode="widthFix"
-				:style="imgStyle(block)" />
+			<!-- 图片：宽度/对齐由后台正文设置，用行内样式控制，保持与文字节点同级；加载失败给占位而非裂图 -->
+			<view v-if="block.type === 'image' && failedSrcs[block.src]" class="rt-img-fallback"
+				:style="imgStyle(block)">
+				<text>配图加载失败</text>
+			</view>
+			<image v-else-if="block.type === 'image'" class="rt-img" :src="fullUrl(block.src)" mode="widthFix"
+				:style="imgStyle(block)" @error="markFailed(block.src)" />
 			<view v-else class="rt-line" :class="{ 'rt-line-dark': dark }">
 				<template v-for="(seg, si) in block.segs" :key="si">
 					<text v-if="seg.term" class="rt-term" :class="{ 'rt-term-dark': dark }"
@@ -18,7 +22,7 @@
 </template>
 
 <script setup>
-	import { computed } from 'vue';
+	import { computed, reactive } from 'vue';
 	import { parseInlineSegments, splitRichBlocks } from '../../utils/term.js';
 	import { fullUrl } from '../../utils/api.js';
 
@@ -51,6 +55,12 @@
 		return term ? term.name : '术语';
 	}
 
+	/** 图片加载失败占位：正文里的旧图 404 不再渲染成灰块/裂图 */
+	const failedSrcs = reactive({});
+	function markFailed(src) {
+		if (src) failedSrcs[src] = true;
+	}
+
 	/** 图片行内样式：宽度百分比 + 对齐（块级元素用 margin auto 实现居中/右对齐） */
 	function imgStyle(block) {
 		const align = block.align || 'left';
@@ -78,4 +88,9 @@
 	.rt-underline { text-decoration: underline; }
 	/* 宽度由后台设置的百分比控制（inline style），这里只负责圆角与块级呈现 */
 	.rt-img { display: block; border-radius: 12rpx; }
+	.rt-img-fallback {
+		display: flex; align-items: center; justify-content: center;
+		height: 120rpx; background: #efe7d9; border-radius: 12rpx;
+	}
+	.rt-img-fallback text { font-size: $fs-caption; color: #b3a795; }
 </style>

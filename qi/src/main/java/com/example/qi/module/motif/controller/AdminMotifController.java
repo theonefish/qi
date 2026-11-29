@@ -36,9 +36,15 @@ public class AdminMotifController {
     public Result<PageResult<Motif>> page(
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "10") long pageSize,
-            @RequestParam(required = false) String keyword) {
-        Page<Motif> page = motifService.page(pageNum, pageSize, keyword);
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer status) {
+        Page<Motif> page = motifService.page(pageNum, pageSize, keyword, status);
         return Result.ok(PageResult.of(page));
+    }
+
+    @GetMapping("/{id}")
+    public Result<Motif> detail(@PathVariable Long id) {
+        return Result.ok(motifService.detail(id));
     }
 
     @PostMapping

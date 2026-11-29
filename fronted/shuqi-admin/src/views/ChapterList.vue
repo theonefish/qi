@@ -13,7 +13,7 @@
     </el-card>
 
     <el-card shadow="never">
-      <el-table :data="list" v-loading="loading" stripe>
+      <el-table :data="list" v-loading="loading" stripe empty-text="暂无章节，点击右上角「新增章节」创建">
         <el-table-column prop="sortOrder" label="顺序" width="70" />
         <el-table-column prop="id" label="ID" width="64" />
         <el-table-column label="类型" width="80">
@@ -33,15 +33,17 @@
         <el-table-column label="操作" width="320" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="goEdit(row)">编辑与节点</el-button>
-            <el-button link type="warning" @click="publish(row)">发布</el-button>
+            <el-button link type="warning" @click="openPublish(row)">发布</el-button>
             <el-button link type="info" @click="openRecords(row)">记录</el-button>
             <el-button link type="danger" v-if="row.status === 1" @click="offShelf(row)">下架</el-button>
             <el-button link type="danger" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination background layout="prev, pager, next, total" :total="total" :page-size="pageSize"
-        v-model:current-page="pageNum" @current-change="load(false)" style="margin-top: 16px" />
+      <el-pagination background layout="prev, pager, next, total, sizes" :total="total"
+        v-model:page-size="pageSize" :page-sizes="[10, 20, 50]"
+        v-model:current-page="pageNum" @current-change="load(false)" @size-change="load(true)"
+        style="margin-top: 16px" />
     </el-card>
 
     <el-dialog v-model="formVisible" :title="form.id ? '编辑章节' : '新增章节'" width="560px" destroy-on-close>
@@ -111,12 +113,13 @@
   import { useRouter } from 'vue-router'
   import { chapterApi, uploadConfig } from '../api'
   import { fullUrl } from '../api/http'
+  import { safeValidate } from '../utils/form-shared'
 
   const router = useRouter()
   const list = ref([])
   const total = ref(0)
   const pageNum = ref(1)
-  const pageSize = 10
+  const pageSize = ref(10)
   const loading = ref(false)
   const saving = ref(false)
   const publishing = ref(false)
@@ -157,7 +160,7 @@
     try {
       const page = await chapterApi.page({
         pageNum: pageNum.value,
-        pageSize,
+        pageSize: pageSize.value,
         keyword: filters.keyword || undefined,
         status: filters.status ?? undefined
       })
@@ -189,7 +192,7 @@
   }
 
   async function save() {
-    await formRef.value.validate()
+    if (!(await safeValidate(formRef.value))) return
     saving.value = true
     try {
       if (form.id) {

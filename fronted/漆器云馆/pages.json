@@ -33,11 +33,11 @@
 		},
 		{
 			"path": "pages/crafts/crafts",
-			"style": { "navigationBarTitleText": "漆艺工艺" }
+			"style": { "navigationBarTitleText": "漆艺工艺", "enablePullDownRefresh": true }
 		},
 		{
 			"path": "pages/motifs/motifs",
-			"style": { "navigationBarTitleText": "纹饰资料" }
+			"style": { "navigationBarTitleText": "纹饰资料", "enablePullDownRefresh": true }
 		},
 		{
 			"path": "pages/product/product",
@@ -53,7 +53,7 @@
 		},
 		{
 			"path": "pages/inheritors/inheritors",
-			"style": { "navigationBarTitleText": "传承人" }
+			"style": { "navigationBarTitleText": "传承人", "enablePullDownRefresh": true }
 		},
 		{
 			"path": "pages/inheritor/inheritor",

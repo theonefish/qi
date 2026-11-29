@@ -16,11 +16,11 @@
               </div>
             </div>
           </template>
-          <el-form :model="chapterForm" label-width="90px">
+          <el-form :model="chapterForm" :rules="chapterRules" ref="chapterFormRef" label-width="90px">
             <el-row :gutter="16">
               <el-col :span="12">
-                <el-form-item label="标题">
-                  <el-input v-model="chapterForm.title" />
+                <el-form-item label="标题" prop="title">
+                  <el-input v-model="chapterForm.title" maxlength="60" show-word-limit />
                 </el-form-item>
                 <el-form-item label="章节类型">
                   <el-radio-group v-model="chapterForm.chapterType">
@@ -33,21 +33,23 @@
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="封面图">
+                <el-form-item label="封面图" prop="coverUrl">
                   <el-upload :action="uploadConfig.action" :headers="uploadConfig.headers()" :show-file-list="false"
-                    accept="image/*" :on-success="onCoverSuccess">
+                    accept="image/*" :before-upload="(f) => beforeImageUpload(f)" :on-success="onCoverSuccess">
                     <el-button size="small" type="primary" plain>上传封面</el-button>
                   </el-upload>
                   <el-image v-if="chapterForm.coverUrl" :src="fullUrl(chapterForm.coverUrl)" fit="cover"
                     style="width: 140px; height: 84px; margin-left: 12px; border-radius: 8px" />
+                  <el-button v-if="chapterForm.coverUrl" link type="danger" style="margin-left: 8px"
+                    @click="chapterForm.coverUrl = ''">移除封面</el-button>
                 </el-form-item>
               </el-col>
             </el-row>
             <el-form-item label="副标题">
-              <el-input v-model="chapterForm.subtitle" />
+              <el-input v-model="chapterForm.subtitle" maxlength="60" />
             </el-form-item>
-            <el-form-item label="摘要">
-              <el-input v-model="chapterForm.summary" type="textarea" :rows="3" />
+            <el-form-item label="摘要" prop="summary">
+              <el-input v-model="chapterForm.summary" type="textarea" :rows="3" maxlength="300" show-word-limit />
             </el-form-item>
             <el-button type="primary" :loading="saving" @click="saveChapter">保存章节</el-button>
           </el-form>
@@ -181,6 +183,14 @@
                   accept="image/*" :on-success="onNodeImageSuccess">
                   <el-button size="small" type="primary" plain>上传配图</el-button>
                 </el-upload>
+                <div v-if="nodeForm.media.length" class="node-media-list">
+                  <div v-for="(m, i) in nodeForm.media" :key="`${m.mediaId}-${i}`" class="node-media-item">
+                    <el-image v-if="m.url" :src="fullUrl(m.url)" fit="cover" class="node-media-thumb" />
+                    <span v-else class="node-media-missing">媒体 #{{ m.mediaId }}</span>
+                    <el-input v-model="m.caption" size="small" placeholder="图片说明（C.7）" class="node-media-caption" />
+                    <el-button link type="danger" size="small" @click="removeNodeMedia(i)">移除</el-button>
+                  </div>
+                </div>
               </el-form-item>
             </template>
 
@@ -343,7 +353,9 @@
         <el-table-column label="目标类型" width="120">
           <template #default="{ row }">{{ relationLabel(row.targetType) }}</template>
         </el-table-column>
-        <el-table-column prop="targetId" label="目标 ID" />
+        <el-table-column label="目标" min-width="180">
+          <template #default="{ row }">{{ relationTargetName(row.targetType, row.targetId) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="80">
           <template #default="{ $index }">
             <el-button link type="danger" @click="relationDraft.splice($index, 1)">移除</el-button>
@@ -351,13 +363,16 @@
         </el-table-column>
       </el-table>
       <div style="display: flex; gap: 10px; margin-top: 14px">
-        <el-select v-model="newRelation.targetType" style="width: 160px" placeholder="目标类型">
+        <el-select v-model="newRelation.targetType" style="width: 130px" placeholder="目标类型"
+          @change="newRelation.targetId = null">
           <el-option label="藏品" value="artifact" />
           <el-option label="工艺" value="craft" />
           <el-option label="传承人" value="inheritor" />
         </el-select>
-        <el-input-number v-model="newRelation.targetId" :min="1" placeholder="目标 ID" style="width: 140px" />
-        <el-button @click="relationDraft.push({ ...newRelation })">添加</el-button>
+        <el-select v-model="newRelation.targetId" filterable placeholder="选择目标" style="width: 240px">
+          <el-option v-for="opt in relationTargetOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+        </el-select>
+        <el-button @click="addChapterRelation">添加</el-button>
       </div>
       <template #footer>
         <el-button @click="relationsVisible = false">取消</el-button>
@@ -477,6 +492,9 @@
           <template #default="{ row }">{{ recordStatus(row.publishStatus) }}</template>
         </el-table-column>
         <el-table-column prop="operatorName" label="操作管理员" width="110" />
+        <el-table-column label="发布时间" width="160">
+          <template #default="{ row }">{{ (row.publishTime || '').replace('T', ' ').slice(0, 19) }}</template>
+        </el-table-column>
       </el-table>
     </el-dialog>
   </div>
@@ -488,9 +506,11 @@
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { Editor, Toolbar } from '@wangeditor/editor-for-vue'
   import '@wangeditor/editor/dist/css/style.css'
-  import { chapterApi, nodeApi, craftApi, inheritorApi, eventApi, termApi, mediaApi, uploadConfig } from '../api'
+  import { artifactApi, chapterApi, nodeApi, craftApi, inheritorApi, eventApi, termApi, mediaApi, uploadConfig } from '../api'
   import { fullUrl } from '../api/http'
   import { splitRichByTerms } from '../utils/preview-shared.js'
+  import { beforeImageUpload, safeValidate } from '../utils/form-shared'
+  import { useUnsavedGuard } from '../composables/use-unsaved-guard'
   import PhonePreview from '../components/PhonePreview.vue'
   import TermPickerDialog from '../components/TermPickerDialog.vue'
 
@@ -500,12 +520,22 @@
 
   const chapter = ref(null)
   const chapterForm = reactive({ id: null, title: '', subtitle: '', coverUrl: '', summary: '', chapterType: 1, sortOrder: null })
+  const chapterFormRef = ref()
+  // 与列表新建弹窗口径一致（7.2）：标题/摘要必填，发布条件里也含这两项
+  const chapterRules = {
+    title: [{ required: true, message: '标题必填', trigger: 'blur' }],
+    summary: [{ required: true, message: '摘要必填（发布条件）', trigger: 'blur' }]
+  }
   const nodes = ref([])
   // 必须是响应式对象：剧情树与预览都从这里读节点详情（含分支选项），
   // 普通对象在异步回填后不会触发视图更新
   const nodeDetails = reactive({})
   const saving = ref(false)
   const publishing = ref(false)
+
+  // 未保存守卫：只看章节信息表单（节点是「保存节点」即时落库的）；
+  // 节点编辑中断在 backToChapterMode 里用快照比对另行提示
+  const { markClean: markChapterClean } = useUnsavedGuard(chapterForm)
 
   const nodeMode = ref('chapter')
   const nodeForm = reactive({
@@ -523,6 +553,9 @@
 
   /** 选项是否已成功回显：未回显时不提交 choices，避免把已有选项误清空 */
   let choicesLoaded = false
+
+  /** 节点表单回填后的快照：backToChapterMode 据此判断是否有未保存修改 */
+  let nodeFormSnapshot = ''
 
   /** 流向/选项可选的目标节点：本章节节点，排除自身 */
   const targetOptions = computed(() => nodes.value.filter((n) => n.id !== nodeForm.id))
@@ -620,9 +653,28 @@
       if (cs.length < 2) list.push(`分支「${n.title}」只有 ${cs.length} 个选项，发布至少需要 2 个`)
       const seen = new Set()
       cs.forEach((c) => {
+        if (c.targetNodeId === n.id) list.push(`分支「${n.title}」有选项指向分支自身，请改为其他节点`)
         if (seen.has(c.targetNodeId)) list.push(`分支「${n.title}」有多个选项指向同一节点，请合并`)
         seen.add(c.targetNodeId)
       })
+    })
+    // 环检测：从每个非分支节点沿 nextOf 走，出现重复节点即成环（默认链 + 覆盖边）
+    const guardWalk = new Set()
+    nodes.value.forEach((start) => {
+      if (start.nodeType === 'BRANCH' || guardWalk.has(start.id)) return
+      const seen = new Set()
+      let cur = start
+      while (cur && !seen.has(cur.id)) {
+        seen.add(cur.id)
+        if (cur.nodeType === 'BRANCH') return // 分支点交给选项逻辑判断
+        const nextId = nextOf(cur)
+        if (nextId == null) return
+        cur = nodes.value.find((x) => x.id === nextId)
+      }
+      if (cur && seen.has(cur.id)) {
+        guardWalk.add(start.id)
+        list.push(`节点「${start.title}」所在的流向链出现环，请检查流向目标设置`)
+      }
     })
     return list
   })
@@ -632,7 +684,8 @@
   const branchVisible = ref(false)
   const branchSaving = ref(false)
   const branchForm = reactive({ anchorId: null, title: '分支抉择', content: '', mergeNodeId: null, choices: [] })
-  const branchTargetOptions = computed(() => nodes.value)
+  /** 选项可选目标：本章节节点，排除自身/分支锚点（不能指向自己）与汇合点≠锚点的情况 */
+  const branchTargetOptions = computed(() => nodes.value.filter((n) => n.id !== nodeForm.id))
   // 汇合点不能与分叉位置相同，直接排除，少一次试错
   const branchMergeOptions = computed(() => nodes.value.filter((n) => n.id !== branchForm.anchorId))
 
@@ -734,6 +787,7 @@
   const inheritors = ref([])
   const crafts = ref([])
   const craftSteps = ref([])
+  const relationArtifacts = ref([])
 
   const relationsVisible = ref(false)
   const relationDraft = ref([])
@@ -742,6 +796,39 @@
   const records = ref([])
   const publishDialog = ref(false)
   const publishSummary = ref('')
+
+  /** 关联目标下拉数据源：按所选类型取对应列表（替代手填数字 ID） */
+  const relationTargetOptions = computed(() => {
+    if (newRelation.targetType === 'artifact') {
+      return relationArtifacts.value.map((a) => ({ value: a.id, label: a.name }))
+    }
+    if (newRelation.targetType === 'craft') {
+      return crafts.value.map((c) => ({ value: c.id, label: c.name }))
+    }
+    return inheritors.value.map((p) => ({ value: p.id, label: p.name }))
+  })
+
+  function relationTargetName(type, id) {
+    const list = type === 'artifact' ? relationArtifacts.value
+      : type === 'craft' ? crafts.value : inheritors.value
+    const item = list.find((x) => x.id === id)
+    return item ? item.name : '#' + id
+  }
+
+  function addChapterRelation() {
+    if (!newRelation.targetId) {
+      ElMessage.warning('请选择关联目标')
+      return
+    }
+    const exists = relationDraft.value.some((r) =>
+      r.targetType === newRelation.targetType && r.targetId === newRelation.targetId)
+    if (exists) {
+      ElMessage.warning('该目标已在关联列表中')
+      return
+    }
+    relationDraft.value.push({ ...newRelation })
+    newRelation.targetId = null
+  }
 
   const nodeRules = {
     nodeType: [{ required: true, message: '类型必选', trigger: 'change' }],
@@ -774,6 +861,7 @@
     Object.assign(chapterForm, detail.chapter)
     nodes.value = detail.nodes || []
     relationDraft.value = (detail.relations || []).map((r) => ({ targetType: r.targetType, targetId: r.targetId }))
+    markChapterClean()
     // 并行拉取每个节点的扩展数据（含分支选项），供剧情树与预览使用
     await Promise.all(nodes.value.map(async (n) => {
       try {
@@ -788,6 +876,7 @@
     try { events.value = (await eventApi.page({ pageNum: 1, pageSize: 100 })).list || [] } catch (e) { }
     try { inheritors.value = (await inheritorApi.list()) || [] } catch (e) { }
     try { crafts.value = (await craftApi.list()) || [] } catch (e) { }
+    try { relationArtifacts.value = (await artifactApi.page({ pageNum: 1, pageSize: 100 })).list || [] } catch (e) { }
     try { termsForInsert.value = (await termApi.page({ pageNum: 1, pageSize: 100 })).list || [] } catch (e) { }
     try {
       const mediaPage = await mediaApi.page({ pageNum: 1, pageSize: 200 })
@@ -800,13 +889,11 @@
   }
 
   async function saveChapter() {
-    if (!chapterForm.title) {
-      ElMessage.warning('标题必填')
-      return
-    }
+    if (!(await safeValidate(chapterFormRef.value))) return
     saving.value = true
     try {
       await chapterApi.update(chapterId, { ...chapterForm })
+      markChapterClean()
       ElMessage.success('章节已保存')
       load()
     } catch (e) { /* 拦截器已提示 */ } finally {
@@ -855,6 +942,14 @@
         nodeForm.authorizationNote = d.quote.authorizationNote
       }
       if (d && d.eventRefs) nodeForm.eventIds = d.eventRefs.map((r) => r.eventId)
+      // 回填节点配图引用：编辑非 TEXT 节点时若不回填，保存会以空数组覆盖清空（node_media_relation）
+      if (d && d.mediaRefs && d.mediaRefs.length) {
+        nodeForm.media = d.mediaRefs.map((r) => ({
+          mediaId: r.mediaId,
+          caption: r.caption || '',
+          url: mediaMap[r.mediaId] || ''
+        }))
+      }
       if (d && d.craftRefs && d.craftRefs.length) {
         nodeForm.craftId = d.craftRefs[0].craftId
         nodeForm.craftStepIds = d.craftRefs.map((r) => r.craftStepId).filter((x) => x)
@@ -876,10 +971,19 @@
     } else {
       nodeMode.value = 'node'
     }
+    // 记录回填后快照：backToChapterMode 用它判断节点是否有未保存修改
+    nodeFormSnapshot = JSON.stringify(nodeForm)
     // 载入后编辑器在 dialog-less 卡片中创建，稍后 onCreated 触发
   }
 
   function backToChapterMode() {
+    // 离开节点编辑前比对快照：有未保存修改先确认，避免静默丢弃
+    if (nodeMode.value === 'node' && nodeFormSnapshot && JSON.stringify(nodeForm) !== nodeFormSnapshot) {
+      ElMessageBox.confirm('节点有未保存的修改，返回将丢失这些内容。确认返回？', '未保存提醒', {
+        type: 'warning', confirmButtonText: '返回', cancelButtonText: '继续编辑'
+      }).then(() => { nodeMode.value = 'chapter' }).catch(() => {})
+      return
+    }
     nodeMode.value = 'chapter'
   }
 
@@ -899,6 +1003,10 @@
     } else {
       ElMessage.error((resp && resp.msg) || '上传失败')
     }
+  }
+
+  function removeNodeMedia(index) {
+    nodeForm.media.splice(index, 1)
   }
 
   // ---- 术语插入：选中文字可直接替换为标记 ----
@@ -1027,7 +1135,7 @@
   }
 
   async function saveNode() {
-    await nodeFormRef.value.validate()
+    if (!(await safeValidate(nodeFormRef.value))) return
     // 分支选项：文案与目标都要填，否则后端会拒绝保存
     if (nodeForm.nodeType === 'BRANCH') {
       const incomplete = nodeForm.choices.find((c) => !c.label || !c.targetNodeId)
@@ -1080,7 +1188,26 @@
   }
 
   async function removeNode(row) {
-    await ElMessageBox.confirm(`删除节点「${row.title}」？`, '删除', { type: 'warning' })
+    // 删除前检查被引用情况：其他节点的流向与分支选项指向该节点时，提示引用方
+    const inboundNext = nodes.value.filter((n) => n.id !== row.id && n.nextNodeId === row.id)
+    const inboundChoices = []
+    nodes.value.forEach((n) => {
+      if (n.id === row.id) return
+      (choicesOf(n.id) || []).forEach((c) => {
+        if (c.targetNodeId === row.id) inboundChoices.push(`分支「${n.title}」的选项「${c.label}」`)
+      })
+    })
+    const refs = [
+      ...inboundNext.map((n) => `节点「${n.title}」的流向目标`),
+      ...inboundChoices
+    ]
+    const refTip = refs.length
+      ? `\n该节点正被以下 ${refs.length} 处引用，删除后这些引用将指向已删除节点（后端会清空覆盖边，选项需手工调整）：\n${refs.join('；')}`
+      : ''
+    await ElMessageBox.confirm(`删除节点「${row.title}」？${refTip}`, '删除节点', {
+      type: 'warning',
+      customStyle: { maxWidth: '480px', whiteSpace: 'pre-line' }
+    })
     await nodeApi.remove(chapterId, row.id)
     ElMessage.success('已删除')
     load()
@@ -1296,6 +1423,17 @@
   }
   .img-preview-tip { display: block; font-size: 12px; color: #a08a70; margin-bottom: 8px; }
   .img-preview-box img { max-width: 100%; height: auto; border-radius: 6px; display: block; margin: 0 auto; }
+  .node-media-list { width: 100%; margin-top: 10px; }
+  .node-media-item {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+    padding: 6px 8px; background: #faf7f1; border: 1px solid #eee0cb; border-radius: 8px;
+  }
+  .node-media-thumb { width: 56px; height: 40px; border-radius: 6px; flex: none; }
+  .node-media-missing {
+    flex: none; width: 56px; height: 40px; line-height: 40px; text-align: center;
+    font-size: 11px; color: #a08a70; background: #efe7d9; border-radius: 6px;
+  }
+  .node-media-caption { flex: 1; }
   :deep(.w-e-drop-panel),
   :deep(.w-e-modal),
   :deep(.w-e-select-list) { z-index: 4000 !important; }

@@ -20,7 +20,8 @@
 				<view class="st-no"><text>{{ idx + 1 }}</text></view>
 				<view class="st-body">
 					<text class="st-name">{{ s.name }}</text>
-					<image v-if="s.mediaUrl" :src="full(s.mediaUrl)" mode="widthFix" class="st-img" />
+					<image v-if="s.mediaUrl" :src="full(s.mediaUrl)" mode="widthFix" class="st-img" lazy-load
+						@click="previewStep(s.mediaUrl)" />
 					<rich-terms class="st-intro" v-if="s.intro" :text="s.intro" :term-map="termMap" @term="openTerm" />
 				</view>
 			</view>
@@ -45,6 +46,10 @@
 		<!-- 术语释义卡：点击正文中的术语词弹出 -->
 		<term-sheet :term="termPopup" @close="termPopup = null" />
 	</view>
+
+	<!-- 加载失败 / 不存在兜底（口径对齐商品详情页）：失败可重试 -->
+	<empty-state v-else-if="loadFailed" text="工艺加载失败，请检查网络后重试" action-text="重新加载" @action="retry" />
+	<empty-state v-else-if="loaded" text="工艺不存在或已下架" />
 </template>
 
 <script setup>
@@ -59,6 +64,10 @@
 	const relatedArtifacts = ref([]);
 	const termMap = ref({});
 	const termPopup = ref(null);
+	/** 详情加载状态：loadFailed 提供重试，loaded 且无数据说明工艺不存在/已下架 */
+	const loadFailed = ref(false);
+	const loaded = ref(false);
+	let currentId = null;
 
 	/** 批量取术语释义：正文里没有 [[term:ID]] 标记时不发请求 */
 	async function loadTerms(fields) {
@@ -78,6 +87,7 @@
 	}
 
 	async function load(id) {
+		loadFailed.value = false;
 		try {
 			const detail = await api.craft(id);
 			craft.value = detail.craft;
@@ -92,7 +102,22 @@
 				detail.craft.scope,
 				...(detail.steps || []).map((s) => s.intro)
 			]);
-		} catch (e) { /* request 已提示 */ }
+		} catch (e) {
+			// 区分失败与不存在：失败给重试入口，不再整页空白
+			loadFailed.value = true;
+		} finally {
+			loaded.value = true;
+		}
+	}
+
+	/** 失败重试：按上次请求的 id 重新拉取 */
+	function retry() {
+		if (currentId) load(currentId);
+	}
+
+	/** 工序配图全屏预览 */
+	function previewStep(url) {
+		if (url) uni.previewImage({ urls: [full(url)] });
 	}
 
 	function goArtifact(id) {
@@ -100,7 +125,12 @@
 	}
 
 	onLoad((options) => {
-		if (options.id) load(Number(options.id));
+		if (options.id) {
+			currentId = Number(options.id);
+			load(currentId);
+		} else {
+			loaded.value = true; // 无 id 直接按「不存在」兜底，不再整页空白
+		}
 	});
 </script>
 

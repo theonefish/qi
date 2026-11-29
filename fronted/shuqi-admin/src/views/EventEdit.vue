@@ -64,6 +64,8 @@
   import RichEditor from '../components/RichEditor.vue'
   import PhonePreview from '../components/PhonePreview.vue'
   import { previewTextHtml } from '../utils/preview-shared'
+  import { richRequiredRule, safeValidate } from '../utils/form-shared'
+  import { useUnsavedGuard } from '../composables/use-unsaved-guard'
 
   const route = useRoute()
   const router = useRouter()
@@ -72,6 +74,7 @@
   const form = reactive({ id: null, eventTime: '', title: '', description: '', source: '' })
   const formRef = ref()
   const saving = ref(false)
+  const { markClean } = useUnsavedGuard(form)
 
   const publishDialog = ref(false)
   const publishSummary = ref('')
@@ -79,25 +82,35 @@
   const rules = {
     eventTime: [{ required: true, message: '时间/时期必填', trigger: 'blur' }],
     title: [{ required: true, message: '事件名称必填', trigger: 'blur' }],
-    description: [{ required: true, message: '事件介绍必填（发布条件）', trigger: 'blur' }],
+    description: [richRequiredRule('事件介绍必填（发布条件）')],
     source: [{ required: true, message: '资料来源必填', trigger: 'blur' }]
   }
+
+  const loadFailed = ref(false)
 
   async function load() {
     if (!eventId) return
     try {
-      const page = await eventApi.page({ pageNum: 1, pageSize: 100 })
-      const self = (page.list || []).find((e) => e.id === eventId)
-      if (self) Object.assign(form, self)
-    } catch (e) { /* 拦截器已提示 */ }
+      const self = await eventApi.detail(eventId)
+      Object.assign(form, self)
+      loadFailed.value = false
+      markClean()
+    } catch (e) {
+      loadFailed.value = true // 回显失败时禁止保存，防止空表单覆盖原记录
+    }
   }
 
   async function save() {
-    await formRef.value.validate()
+    if (!(await safeValidate(formRef.value))) return
+    if (eventId && loadFailed.value) {
+      ElMessage.error('原记录加载失败，已禁止覆盖保存，请刷新重试')
+      return
+    }
     saving.value = true
     try {
       if (eventId) await eventApi.update(eventId, { ...form })
       else await eventApi.create({ ...form })
+      markClean()
       ElMessage.success('已保存')
       router.push('/events')
     } catch (e) { /* 拦截器已提示 */ } finally {

@@ -7,11 +7,15 @@ import com.example.qi.common.ContentStatus;
 import com.example.qi.common.HtmlTextUtils;
 import com.example.qi.module.culture.entity.TimelineEvent;
 import com.example.qi.module.culture.mapper.TimelineEventMapper;
+import com.example.qi.module.chapter.entity.NodeEventRelation;
+import com.example.qi.module.chapter.mapper.NodeEventRelationMapper;
 import com.example.qi.module.publish.entity.PublishRecord;
 import com.example.qi.module.publish.service.PublishRecordService;
+import com.example.qi.module.relation.service.RelationService;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
@@ -25,6 +29,8 @@ public class TimelineEventService {
 
     private final TimelineEventMapper timelineEventMapper;
     private final PublishRecordService publishRecordService;
+    private final RelationService relationService;
+    private final NodeEventRelationMapper nodeEventRelationMapper;
     private final ObjectMapper objectMapper;
 
     public record EventSave(@NotBlank(message = "时间或时期不能为空") String eventTime,
@@ -33,11 +39,17 @@ public class TimelineEventService {
                             @NotBlank(message = "资料来源不能为空") String source) {
     }
 
-    public Page<TimelineEvent> page(long pageNum, long pageSize, String keyword) {
+    public Page<TimelineEvent> page(long pageNum, long pageSize, String keyword, Integer status) {
         return timelineEventMapper.selectPage(new Page<>(pageNum, pageSize),
                 Wrappers.<TimelineEvent>lambdaQuery()
                         .like(StringUtils.hasText(keyword), TimelineEvent::getTitle, keyword)
+                        .eq(status != null, TimelineEvent::getStatus, status)
                         .orderByDesc(TimelineEvent::getCreateTime));
+    }
+
+    /** 后台编辑回显：按 id 取单条（任意状态，不做已发布过滤） */
+    public TimelineEvent detail(Long id) {
+        return requireEvent(id);
     }
 
     public Long save(Long id, EventSave save) {
@@ -59,8 +71,14 @@ public class TimelineEventService {
         return id;
     }
 
+    /** 删除大事记：级联清理内容关联与节点引用的事件关系 */
+    @Transactional
     public void delete(Long id) {
         requireEvent(id);
+        relationService.deleteBySource("event", id);
+        relationService.deleteByTarget("event", id);
+        nodeEventRelationMapper.delete(Wrappers.<NodeEventRelation>lambdaQuery()
+                .eq(NodeEventRelation::getEventId, id));
         timelineEventMapper.deleteById(id);
     }
 
@@ -74,11 +92,14 @@ public class TimelineEventService {
         PublishRecord record = publishRecordService.createPublishing(
                 "content", null, "event", id, modifySummary, toJson(event));
         try {
-            event.setStatus(ContentStatus.PUBLISHED.getCode());
-            timelineEventMapper.updateById(event);
+            // 内容更新放独立事务：与发布记录的创建/收尾解耦，失败不留永久「发布中」
+            publishRecordService.runInTransaction(() -> {
+                event.setStatus(ContentStatus.PUBLISHED.getCode());
+                timelineEventMapper.updateById(event);
+            });
             publishRecordService.finish(record, true, null);
             return record;
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             publishRecordService.finish(record, false, e.getMessage());
             throw e;
         }

@@ -17,11 +17,13 @@ import java.time.LocalDateTime;
 @Configuration
 public class MybatisPlusConfig {
 
-    /** 分页插件（7.12：列表页统一查询、分页） */
+    /** 分页插件（7.12：列表页统一查询、分页）；maxLimit 兜底钳制单页条数，防止 pageSize 超大拖库 */
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
-        interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
+        PaginationInnerInterceptor pagination = new PaginationInnerInterceptor(DbType.MYSQL);
+        pagination.setMaxLimit(200L);
+        interceptor.addInnerInterceptor(pagination);
         return interceptor;
     }
 

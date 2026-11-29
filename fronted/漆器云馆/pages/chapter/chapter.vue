@@ -14,7 +14,7 @@
 
 		<!-- 内容卡：圆角上沿盖住大图，标题/元信息/分割线/正文依次排布（参考图文详情版式） -->
 		<view class="sheet-head">
-			<text class="sheet-title">{{ chapter ? chapter.title : '加载中' }}</text>
+			<text class="sheet-title">{{ chapter ? chapter.title : (loadError ? '章节加载失败' : '加载中') }}</text>
 			<text class="sheet-sub" v-if="chapter && chapter.subtitle">{{ chapter.subtitle }}</text>
 			<view class="meta-line">
 				<text class="meta-item">{{ chapterNo }}</text>
@@ -27,6 +27,11 @@
 		</view>
 
 		<view class="sheet-divider"></view>
+
+		<!-- 加载失败：整页兜底（非法 id / 已下架章节 / 弱网），提供重试入口 -->
+		<view class="content" v-if="loadError && !chapter">
+			<empty-state text="章节内容加载失败，可能已下架或网络异常" action-text="重新加载" @action="reload" />
+		</view>
 
 		<!-- 章节摘要（故事引入） -->
 		<view class="intro" v-if="chapter && chapter.summary">
@@ -114,7 +119,8 @@
 								<text class="step-toggle">{{ expanded[n.id + '-' + s.id] ? '－' : '＋' }}</text>
 							</view>
 							<view class="step-detail" v-if="expanded[n.id + '-' + s.id]">
-								<image v-if="s.mediaUrl" :src="full(s.mediaUrl)" mode="widthFix" class="step-img" @load="measureSoon" />
+								<image v-if="s.mediaUrl" :src="full(s.mediaUrl)" mode="widthFix" class="step-img"
+									lazy-load @load="measureSoon" @click="previewStepImage(s.mediaUrl)" />
 								<text class="step-intro">{{ s.intro }}</text>
 							</view>
 						</view>
@@ -137,7 +143,7 @@
 				</view>
 				<view class="relation-card" v-for="r in relations" :key="r.targetType + '-' + r.targetId"
 					@click="openRelation(r)">
-					<image v-if="r.image" :src="full(r.image)" class="relation-thumb" mode="aspectFill" />
+					<image v-if="r.image" :src="full(r.image)" class="relation-thumb" mode="aspectFill" lazy-load />
 					<view v-else class="relation-thumb relation-thumb-fallback"><text class="rt-char">{{ typeChar(r.targetType) }}</text></view>
 					<view class="relation-info">
 						<text class="r-kicker">{{ typeLabel(r.targetType) }}</text>
@@ -200,6 +206,8 @@
 
 	const chapterId = ref(null);
 	const chapter = ref(null);
+	/** 章节加载失败标记：区分「加载中」与「加载失败」，失败时提供重试入口 */
+	const loadError = ref(false);
 	const nodes = ref([]);
 	const relations = ref([]);
 	const termMap = reactive({});
@@ -211,6 +219,8 @@
 	let windowHeight = 600;
 	let resumeNodeId = null;
 	let lastScrollAt = 0;
+	/** 断点位置上次上报时间：快速滚动时节流，分支选择路径的主动上报不受限 */
+	let lastPositionAt = 0;
 
 	const readPercent = ref(0);
 	const expanded = ref({});
@@ -305,6 +315,7 @@
 	}
 
 	async function load() {
+		loadError.value = false;
 		try {
 			// 以章节页为启动页直接调试时无 id 参数：默认取第一个已发布章节（演示/调试入口）
 			if (!chapterId.value) {
@@ -359,8 +370,21 @@
 			loaded = true;
 			setTimeout(() => { measure(); tryResume(); }, 500);
 		} catch (e) {
+			// 非法/已下架章节、弱网失败：不再停留「加载中」，给失败态与重试入口
+			loadError.value = true;
 			uni.showToast({ title: '章节加载失败', icon: 'none' });
 		}
+	}
+
+	/** 失败重试：清错误标记后重新拉取章节详情 */
+	function reload() {
+		loadError.value = false;
+		load();
+	}
+
+	/** 工序步骤配图全屏预览 */
+	function previewStepImage(url) {
+		if (url) uni.previewImage({ urls: [full(url)] });
 	}
 
 	function tryResume() {
@@ -415,12 +439,17 @@
 			// 行为上报 + 断点续读位置（5.6：浏览到节点时更新；分支章节附带选择路径 §10.4）
 			report('view_node', { chapterId: cid, nodeId: current });
 			const hasBranch = Object.keys(chosen.value).length > 0;
-			api.readPosition({
-				anonymousId: anonymousId(),
-				chapterId: cid,
-				nodeId: current,
-				choicePath: hasBranch ? JSON.stringify(toChoicePath()) : undefined
-			}).catch(() => {});
+			// 快速滚动会连续切换节点：断点位置 1.5s 节流上报（位置上报是幂等的，但没必要连发十几次）
+			const now = Date.now();
+			if (now - lastPositionAt >= 1500) {
+				lastPositionAt = now;
+				api.readPosition({
+					anonymousId: anonymousId(),
+					chapterId: cid,
+					nodeId: current,
+					choicePath: hasBranch ? JSON.stringify(toChoicePath()) : undefined
+				}).catch(() => {});
+			}
 		}
 	});
 
@@ -507,6 +536,8 @@
 			}
 		}
 		chosen.value = keep;
+		// 重选单独上报（改主意也是运营信号；新选项落地时 choose_branch 会照常上报）
+		report('reselect_branch', { chapterId: Number(chapterId.value), nodeId: n.id });
 		api.readPosition({
 			anonymousId: anonymousId(), chapterId: Number(chapterId.value), nodeId: n.id,
 			choicePath: JSON.stringify(toChoicePath())

@@ -115,7 +115,9 @@
     }
   }
 
-  function onLogout() {
+  async function onLogout() {
+    // 通知后端注销会话；失败也继续清理本地登录态
+    try { await authApi.logout() } catch (e) { /* 拦截器已提示 */ }
     clearSession()
     router.push('/login')
   }

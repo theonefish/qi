@@ -44,7 +44,7 @@ import java.util.Set;
  * 五类节点统一 CRUD、按类型校验必填内容、扩展数据整体替换、上下移动排序。
  * BRANCH 分支节点（分支叙事）：choices 保存语义 null=保留 / [] =清空 / 非空=整体替换；
  * 删除节点时级联清理选项与指向自身的覆盖边。
- * 引用目标当前只校验存在性；目标“已发布”校验待工艺/传承人/事件模块具备发布流程后补齐（5.4 TODO）。
+ * 节点引用的工艺/传承人/事件为「存在性」校验，关联卡展示时再按已发布口径过滤（5.4）。
  */
 @Slf4j
 @Service
@@ -306,6 +306,37 @@ public class ChapterNodeService {
         nodeMapper.deleteById(node.getId());
         log.info("节点删除：nodeId={} type={} title={} 级联清理（自身选项={} 入向选项={} 清空覆盖边={}）",
                 nodeId, node.getNodeType(), node.getTitle(), ownChoices, inboundChoices, clearedRefs);
+    }
+
+    /**
+     * 章节级联删除：批量清理该章节全部节点的扩展数据与分支关系，再删除节点本体。
+     * 供 ChapterService.delete 调用（在同一个事务内），替代逐节点 delete 的 N+1 写法。
+     */
+    @Transactional
+    public int deleteAllByChapter(Long chapterId) {
+        List<ChapterNode> nodes = nodeMapper.selectList(Wrappers.<ChapterNode>lambdaQuery()
+                .eq(ChapterNode::getChapterId, chapterId)
+                .select(ChapterNode::getId));
+        if (nodes.isEmpty()) {
+            return 0;
+        }
+        List<Long> nodeIds = nodes.stream().map(ChapterNode::getId).toList();
+        quoteMapper.delete(Wrappers.<NodeQuote>lambdaQuery().in(NodeQuote::getNodeId, nodeIds));
+        eventRelationMapper.delete(Wrappers.<NodeEventRelation>lambdaQuery().in(NodeEventRelation::getNodeId, nodeIds));
+        craftRelationMapper.delete(Wrappers.<NodeCraftRelation>lambdaQuery().in(NodeCraftRelation::getNodeId, nodeIds));
+        mediaRelationMapper.delete(Wrappers.<NodeMediaRelation>lambdaQuery().in(NodeMediaRelation::getNodeId, nodeIds));
+        // 分支叙事级联清理：本章节节点的选项 + 其他节点指向本章节点的选项 + 指向本章节点的覆盖边（置空回落默认链）
+        choiceMapper.delete(Wrappers.<NodeChoice>lambdaQuery().in(NodeChoice::getNodeId, nodeIds));
+        choiceMapper.delete(Wrappers.<NodeChoice>lambdaQuery().in(NodeChoice::getTargetNodeId, nodeIds));
+        List<ChapterNode> nextRefs = nodeMapper.selectList(Wrappers.<ChapterNode>lambdaQuery()
+                .in(ChapterNode::getNextNodeId, nodeIds));
+        for (ChapterNode p : nextRefs) {
+            nodeMapper.update(null, Wrappers.<ChapterNode>lambdaUpdate()
+                    .eq(ChapterNode::getId, p.getId())
+                    .set(ChapterNode::getNextNodeId, null));
+        }
+        nodeMapper.delete(Wrappers.<ChapterNode>lambdaQuery().in(ChapterNode::getId, nodeIds));
+        return nodeIds.size();
     }
 
     /** 上下移动排序（7.3） */

@@ -72,6 +72,7 @@
 	import { ref, computed } from 'vue';
 	import { onShow, onReachBottom } from '@dcloudio/uni-app';
 	import { api, full } from '../../utils/api.js';
+	import { goPage } from '../../utils/nav.js';
 
 	const categories = ref([]);
 	const activeCategory = ref(null);
@@ -124,53 +125,72 @@
 
 	/**
 	 * 加载商品列表，支持首屏重置与滚动续页。
+	 * 用请求序号丢弃过期响应：切换分类/重试时，旧请求晚到不会覆盖新筛选结果。
 	 * @param {boolean} reset 为 true 时从第一页重新加载
 	 */
+	let loadSeq = 0;
 	async function load(reset) {
-		if (loading.value) return;
+		if (!reset && (loading.value || finished.value)) return;
 		if (reset) {
 			pageNum.value = 1;
 			finished.value = false;
+			loadError.value = false;
 			list.value = [];
 		}
-		if (finished.value) return;
+		const seq = ++loadSeq;
+		const categoryId = activeCategory.value;
 		loading.value = true;
 		try {
 			const page = await api.products({
 				pageNum: pageNum.value,
 				pageSize: pageSize,
-				categoryId: activeCategory.value
+				categoryId
 			});
+			if (seq !== loadSeq || categoryId !== activeCategory.value) return;
 			loadError.value = false;
 			list.value = list.value.concat(page.list || []);
 			if (list.value.length >= (page.total || 0)) finished.value = true;
 			pageNum.value += 1;
 		} catch (e) {
-			// 保留重试入口，不把请求失败伪装成「没有商品」
+			// 保留重试入口，不把请求失败伪装成「没有商品」；也不置 finished，失败后仍可重试
+			if (seq !== loadSeq) return;
 			loadError.value = true;
-			finished.value = true;
 		} finally {
-			loading.value = false;
+			if (seq === loadSeq) loading.value = false;
 		}
 	}
 
-	/** 静默刷新已加载商品：切回 tab 时保持列表不闪空，失败保留旧数据 */
+	/**
+	 * 静默刷新已加载商品：切回 tab 时保持列表不闪空，失败保留旧数据。
+	 * 按 50 条分批拉取到与已加载相同的条数，避免超出单页上限导致内容"消失"。
+	 */
 	async function refresh() {
 		if (loading.value || !list.value.length) return;
 		const keep = list.value.length;
 		const categoryId = activeCategory.value;
+		const seq = ++loadSeq;
 		loading.value = true;
 		try {
-			const page = await api.products({ pageNum: 1, pageSize: Math.min(keep, 50), categoryId });
-			if (activeCategory.value !== categoryId) return;
-			const next = page.list || [];
-			const total = page.total || 0;
+			let collected = [];
+			let fetchPage = 1;
+			let total = 0;
+			while (collected.length < keep) {
+				const page = await api.products({ pageNum: fetchPage, pageSize: 50, categoryId });
+				if (seq !== loadSeq || categoryId !== activeCategory.value) return;
+				total = page.total || 0;
+				const batch = page.list || [];
+				collected = collected.concat(batch);
+				if (batch.length < 50 || collected.length >= total) break;
+				fetchPage += 1;
+			}
+			if (seq !== loadSeq || categoryId !== activeCategory.value) return;
+			const next = collected.slice(0, keep);
 			list.value = next;
 			finished.value = next.length >= total;
 			pageNum.value = Math.ceil(next.length / pageSize) + 1;
 			loadError.value = false;
 		} catch (e) { /* 刷新失败保留原列表 */ } finally {
-			loading.value = false;
+			if (seq === loadSeq) loading.value = false;
 		}
 	}
 
@@ -203,7 +223,7 @@
 	}
 
 	function goDetail(id) {
-		uni.navigateTo({ url: '/pages/product/product?id=' + id });
+		goPage('/pages/product/product?id=' + id);
 	}
 
 	onShow(() => {

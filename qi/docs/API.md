@@ -105,9 +105,10 @@ Inheritor 字段：`id, name, photoUrl, intro, career, story, source, auditStatu
 | 方法 | 路径 | 请求 |
 | --- | --- | --- |
 | GET | /admin/timeline-events | query：pageNum、pageSize、keyword（分页） |
+| GET | /admin/timeline-events/{id} | -（编辑回显，任意状态） |
 | POST | /admin/timeline-events | `{ eventTime*, title*, description, mediaId, source* }` |
 | PUT | /admin/timeline-events/{id} | 同上 |
-| DELETE | /admin/timeline-events/{id} | - |
+| DELETE | /admin/timeline-events/{id} | -（级联清理 content_relation、node_event_relation） |
 | POST | /admin/timeline-events/{id}/publish | `{ "modifySummary": "..." }` | PublishRecord（校验：时间/名称/事件介绍/来源，5.2） |
 | POST | /admin/timeline-events/{id}/off-shelf | - | - |
 
@@ -222,15 +223,9 @@ Chapter 字段：`id, title, subtitle, coverUrl, summary, chapterType, sortOrder
 
 前端渲染规则：默认按活跃路径渲染（入口 → 沿所选分支 / 覆盖边 / sortOrder 默认链 → 收尾节点）；BRANCH 节点渲染为抉择卡片（引导文案 + 按钮组），未选择不渲染后续内容（强制选择）；提供「重选」与「浏览全部」（未走分支灰显）；TEXT 正文中的 `[[term:ID]]` 由前端解析为术语点击样式。实现见 `pages/chapter/chapter.vue`（分支叙事设计稿 §10）。
 
-### 7.4 分支编排接口（/admin/chapters/{id}/flow，图编排页专用）
+### 7.4 分支编排接口（已移除）
 
-| 方法 | 路径 | 请求 | 响应 data |
-| --- | --- | --- | --- |
-| GET | /admin/chapters/{id}/flow | - | `{ nodes: [{ id, nodeType, title, sortOrder, flowPos, nextNodeId, inDegree, choiceCount }], choices: [{ id, nodeId, label, targetNodeId, sortOrder }], entryNodeId, endNodeIds[] }`（inDegree 后端现算） |
-| PUT | /admin/chapters/{id}/flow-layout | `{ items: [{ nodeId, flowPos }] }` | -（批量保存画布坐标，拖动防抖调用；单批 ≤200） |
-| PUT | /admin/chapters/{id}/nodes/{nodeId}/next | `{ targetNodeId: Long \| null }` | -（覆盖边连线/清除；BRANCH 不可设置） |
-
-画布边语义（§11.2）：默认边=sortOrder 相邻链（灰、自动、不可编辑）；覆盖边=next_node_id（蓝、可拖拽改接/删除）；选项边=node_choice（橙虚线、label=按钮文案）。BRANCH 节点无默认边（强制选择）。选项增删走节点全量保存（7.2 的 choices 字段），payload 必须回传 `flowPos`/`nextNodeId` 防显式 set 清空。
+> 2026-11-29 更正：本节曾文档化的 3 个接口（`/admin/chapters/{id}/flow`、`/flow-layout`、`/nodes/{nodeId}/next`）**已随图可视化编排一起移除**，后端无对应端点，调用会 404。分支结构改由后台「编辑与节点」页的节点表单维护：流向（nextNodeId）与分支选项（choices）随节点全量保存（7.2）下发，payload 回传 `flowPos`/`nextNodeId` 防显式 set 清空。
 
 发布校验规则（POST /publish 时硬阻断，400 文案）：BRANCH 选项 ≥2 且文案非空；选项/覆盖目标须为同章节点且 ≠ 自身；全图无环；入口可达全部节点（无孤岛）；收尾节点唯一。软提示仅日志：分支点 >2、嵌套深度 >2、引导文案为空。
 
@@ -308,9 +303,10 @@ Chapter 字段：`id, title, subtitle, coverUrl, summary, chapterType, sortOrder
 | 方法 | 路径 | 请求 | 说明 |
 | --- | --- | --- | --- |
 | GET | /admin/terms | query：pageNum、pageSize、keyword | 分页 |
+| GET | /admin/terms/{id} | - | 编辑回显（任意状态） |
 | POST | /admin/terms | `{ name*, definition, source }` | 新建为草稿 |
 | PUT | /admin/terms/{id} | 同上 | 编辑 |
-| DELETE | /admin/terms/{id} | - | 删除 |
+| DELETE | /admin/terms/{id} | - | 删除（级联清理 content_relation） |
 | POST | /admin/terms/{id}/audit | `{ "pass": true }` | 简单自审（D-20） |
 | POST | /admin/terms/{id}/publish | `{ "modifySummary": "..." }` | 发布（名称/释义/审核通过，5.2） |
 | POST | /admin/terms/{id}/off-shelf | - | 下架 |
@@ -320,9 +316,10 @@ Chapter 字段：`id, title, subtitle, coverUrl, summary, chapterType, sortOrder
 | 方法 | 路径 | 请求 | 说明 |
 | --- | --- | --- | --- |
 | GET | /admin/motifs | query：pageNum、pageSize、keyword | 分页 |
+| GET | /admin/motifs/{id} | - | 编辑回显（任意状态） |
 | POST | /admin/motifs | `{ name*, imageUrl, culturalExplain, source }` | 新建为草稿 |
 | PUT | /admin/motifs/{id} | 同上 | 编辑 |
-| DELETE | /admin/motifs/{id} | - | 删除 |
+| DELETE | /admin/motifs/{id} | - | 删除（级联清理 content_relation） |
 | POST | /admin/motifs/{id}/publish | `{ "modifySummary": "..." }` | 发布（名称/文化解释/来源，5.2） |
 | POST | /admin/motifs/{id}/off-shelf | - | 下架（P0 在章节/藏品中引用展示，独立主题页 P1） |
 
@@ -392,6 +389,7 @@ RelationCard：`targetType（chapter / craft / artifact）, targetId, name, imag
 | PUT | /admin/products/{id}/relations | body `{ "targets": [{ "targetType": "artifact", "targetId": 1 }] }` | -（可关联藏品/工艺/章节，选填） |
 | POST | /admin/products/{id}/publish | body `{ "modifySummary": "本次修改说明" }` | PublishRecord（记录类型 content、对象类型 product） |
 | POST | /admin/products/{id}/off-shelf | - | - |
+| DELETE | /admin/products/{id} | - | -（逻辑删除，级联清理商品关联） |
 | GET | /admin/products/{id}/publish-records | - | List\<PublishRecord\> |
 | GET | /admin/products/publish-records | query：pageNum、pageSize、objectType、keyword | PageResult\<PublishRecord\> |
 
@@ -409,6 +407,8 @@ ProductSaveRequest：`categoryId*, name*, brief, description, mainImageUrl*, ima
 | 方法 | 路径 | 请求 | 响应 data |
 | --- | --- | --- | --- |
 | GET | /admin/product-categories | - | List\<ProductCategory\> |
-| POST | /admin/product-categories | body `{ "name": "类别名" }` | id |
+| POST | /admin/product-categories | body `{ "name": "类别名", "sortOrder": 10（选填） }` | id |
+| PUT | /admin/product-categories/{id} | body `{ "name": "新名称", "sortOrder": 10（选填） }` | -（名称不可重复） |
+| DELETE | /admin/product-categories/{id} | - | -（仍有商品使用时拒绝，提示先调整商品类别） |
 
 初始类别：漆器摆件、文房用具、首饰配饰、日用器皿。

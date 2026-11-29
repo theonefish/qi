@@ -7,11 +7,13 @@ import com.example.qi.common.ContentStatus;
 import com.example.qi.common.HtmlTextUtils;
 import com.example.qi.module.publish.entity.PublishRecord;
 import com.example.qi.module.publish.service.PublishRecordService;
+import com.example.qi.module.relation.service.RelationService;
 import com.example.qi.module.motif.entity.Motif;
 import com.example.qi.module.motif.mapper.MotifMapper;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
@@ -27,6 +29,7 @@ public class MotifService {
 
     private final MotifMapper motifMapper;
     private final PublishRecordService publishRecordService;
+    private final RelationService relationService;
     private final ObjectMapper objectMapper;
 
     public record MotifSave(@NotBlank(message = "纹饰名称不能为空") String name,
@@ -47,11 +50,17 @@ public class MotifService {
                 .toList();
     }
 
-    public Page<Motif> page(long pageNum, long pageSize, String keyword) {
+    public Page<Motif> page(long pageNum, long pageSize, String keyword, Integer status) {
         return motifMapper.selectPage(new Page<>(pageNum, pageSize),
                 Wrappers.<Motif>lambdaQuery()
                         .like(StringUtils.hasText(keyword), Motif::getName, keyword)
+                        .eq(status != null, Motif::getStatus, status)
                         .orderByDesc(Motif::getCreateTime));
+    }
+
+    /** 后台编辑回显：按 id 取单条（任意状态，不做已发布过滤） */
+    public Motif detail(Long id) {
+        return requireMotif(id);
     }
 
     public Long save(Long id, MotifSave save) {
@@ -72,8 +81,12 @@ public class MotifService {
         return id;
     }
 
+    /** 删除纹饰：级联清理内容关联 */
+    @Transactional
     public void delete(Long id) {
         requireMotif(id);
+        relationService.deleteBySource("motif", id);
+        relationService.deleteByTarget("motif", id);
         motifMapper.deleteById(id);
     }
 
@@ -87,11 +100,14 @@ public class MotifService {
         PublishRecord record = publishRecordService.createPublishing(
                 "content", null, "motif", id, modifySummary, toJson(motif));
         try {
-            motif.setStatus(ContentStatus.PUBLISHED.getCode());
-            motifMapper.updateById(motif);
+            // 内容更新放独立事务：与发布记录的创建/收尾解耦，失败不留永久「发布中」
+            publishRecordService.runInTransaction(() -> {
+                motif.setStatus(ContentStatus.PUBLISHED.getCode());
+                motifMapper.updateById(motif);
+            });
             publishRecordService.finish(record, true, null);
             return record;
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             publishRecordService.finish(record, false, e.getMessage());
             throw e;
         }

@@ -177,7 +177,8 @@ CREATE TABLE artifact (
     deleted      TINYINT      NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     KEY idx_category (category_id),
-    KEY idx_status (status)
+    KEY idx_status (status),
+    KEY idx_status_create (status, create_time)
 ) ENGINE = InnoDB COMMENT = '藏品档案';
 
 -- 11. 工艺（ADM-05）
@@ -334,7 +335,8 @@ CREATE TABLE behavior_event (
     occur_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_type_time (event_type, occur_time),
-    KEY idx_chapter (chapter_id)
+    KEY idx_chapter (chapter_id),
+    KEY idx_anon_visit_type (anonymous_id, visit_id, event_type)
 ) ENGINE = InnoDB COMMENT = '参观行为事件';
 
 -- 20.1 意见反馈（访客提交，管理员回复）
@@ -436,7 +438,8 @@ CREATE TABLE cultural_product (
     deleted         TINYINT      NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     KEY idx_category (category_id),
-    KEY idx_status (status)
+    KEY idx_status (status),
+    KEY idx_status_create (status, create_time)
 ) ENGINE = InnoDB COMMENT = '文创商品';
 
 -- 文创商品初始类别（后台可继续维护；已有同名类别时跳过）

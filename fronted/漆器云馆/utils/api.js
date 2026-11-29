@@ -22,13 +22,26 @@ function qs(params) {
 	return parts.length ? '?' + parts.join('&') : '';
 }
 
+// 弱网兜底：15s 超时（uni.request 默认 60s，用户会长时间无反馈）
+const REQUEST_TIMEOUT = 15000;
+
+/** 面向用户的网络错误文案（原开发口吻文案只该出现在控制台） */
+const NETWORK_ERROR_MSG = '网络异常，请稍后重试';
+
 function request(path, options = {}) {
 	return new Promise((resolve, reject) => {
 		uni.request({
 			url: BASE_URL + path,
 			method: options.method || 'GET',
 			data: options.data,
+			timeout: REQUEST_TIMEOUT,
 			success: (res) => {
+				// 非 2xx（网关/代理层错误、HTML 错误页等）也按失败处理，不把错误页当业务响应解析
+				if (res.statusCode < 200 || res.statusCode >= 300) {
+					if (!options.silent) uni.showToast({ title: NETWORK_ERROR_MSG, icon: 'none' });
+					reject(new Error('http ' + res.statusCode + ' ' + path));
+					return;
+				}
 				const body = res.data;
 				if (body && body.code === 0) {
 					resolve(body.data);
@@ -39,9 +52,10 @@ function request(path, options = {}) {
 					reject(new Error(msg));
 				}
 			},
-			fail: () => {
-				if (!options.silent) uni.showToast({ title: '网络连接失败，请确认后端已启动', icon: 'none' });
-				reject(new Error('network error'));
+			fail: (err) => {
+				const timeout = err && /timeout/i.test(err.errMsg || '');
+				if (!options.silent) uni.showToast({ title: timeout ? '请求超时，请稍后重试' : NETWORK_ERROR_MSG, icon: 'none' });
+				reject(new Error(timeout ? 'timeout' : 'network error'));
 			}
 		});
 	});

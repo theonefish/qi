@@ -11,7 +11,7 @@
 			<text class="group-label">{{ g.label }}</text>
 			<view class="h-item" v-for="h in g.items" :key="h.targetType + '-' + h.targetId"
 				hover-class="press" :hover-stay-time="80" @click="open(h)">
-				<image v-if="h.imageUrl" :src="full(h.imageUrl)" class="h-img" mode="aspectFill" />
+				<image v-if="h.imageUrl" :src="full(h.imageUrl)" class="h-img" mode="aspectFill" lazy-load />
 				<view v-else class="h-img h-fallback"><text>{{ typeChar(h.targetType) }}</text></view>
 				<view class="h-info">
 					<view class="h-top">
@@ -35,6 +35,7 @@
 	import { onShow, onPullDownRefresh } from '@dcloudio/uni-app';
 	import { api, full } from '../../utils/api.js';
 	import { anonymousId } from '../../utils/visitor.js';
+	import { goPage } from '../../utils/nav.js';
 
 	const list = ref([]);
 	const loaded = ref(false);
@@ -54,11 +55,11 @@
 	});
 
 	function typeLabel(t) {
-		return { chapter: '章节', artifact: '藏品', craft: '工艺', inheritor: '传承人' }[t] || '内容';
+		return { chapter: '章节', artifact: '藏品', craft: '工艺', inheritor: '传承人', product: '文创' }[t] || '内容';
 	}
 
 	function typeChar(t) {
-		return { chapter: '章', artifact: '藏', craft: '工', inheritor: '匠' }[t] || '·';
+		return { chapter: '章', artifact: '藏', craft: '工', inheritor: '匠', product: '文' }[t] || '·';
 	}
 
 	/** 后端时间为 ISO 字符串，统一取 YYYY-MM-DD 分组 */
@@ -98,10 +99,11 @@
 			chapter: '/pages/chapter/chapter?id=',
 			artifact: '/pages/artifact/artifact?id=',
 			craft: '/pages/craft/craft?id=',
-			inheritor: '/pages/inheritor/inheritor?id='
+			inheritor: '/pages/inheritor/inheritor?id=',
+			product: '/pages/product/product?id='
 		};
 		if (map[h.targetType]) {
-			uni.navigateTo({ url: map[h.targetType] + h.targetId });
+			goPage(map[h.targetType] + h.targetId);
 		}
 	}
 

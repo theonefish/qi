@@ -6,6 +6,8 @@ import com.example.qi.common.ContentStatus;
 import com.example.qi.common.HtmlTextUtils;
 import com.example.qi.module.artifact.entity.Artifact;
 import com.example.qi.module.artifact.mapper.ArtifactMapper;
+import com.example.qi.module.chapter.entity.NodeCraftRelation;
+import com.example.qi.module.chapter.mapper.NodeCraftRelationMapper;
 import com.example.qi.module.craft.entity.Craft;
 import com.example.qi.module.craft.entity.CraftStep;
 import com.example.qi.module.craft.mapper.CraftMapper;
@@ -44,6 +46,7 @@ public class CraftService {
     private final CraftStepMapper craftStepMapper;
     private final PublishRecordService publishRecordService;
     private final RelationService relationService;
+    private final NodeCraftRelationMapper nodeCraftRelationMapper;
     private final ArtifactMapper artifactMapper;
     private final MediaAssetMapper mediaAssetMapper;
     private final ObjectMapper objectMapper;
@@ -90,12 +93,16 @@ public class CraftService {
         return id;
     }
 
-    /** 删除工艺：工序一并逻辑删除 */
+    /** 删除工艺：工序、内容关联与节点引用的工序关系一并级联清理 */
     @Transactional
     public void deleteCraft(Long id) {
         requireCraft(id);
         craftStepMapper.delete(Wrappers.<CraftStep>lambdaQuery()
                 .eq(CraftStep::getCraftId, id));
+        relationService.deleteBySource("craft", id);
+        relationService.deleteByTarget("craft", id);
+        nodeCraftRelationMapper.delete(Wrappers.<NodeCraftRelation>lambdaQuery()
+                .eq(NodeCraftRelation::getCraftId, id));
         craftMapper.deleteById(id);
     }
 
@@ -106,11 +113,14 @@ public class CraftService {
         PublishRecord record = publishRecordService.createPublishing(
                 "content", null, "craft", id, modifySummary, toJson(craft));
         try {
-            craft.setStatus(ContentStatus.PUBLISHED.getCode());
-            craftMapper.updateById(craft);
+            // 内容更新放独立事务：与发布记录的创建/收尾解耦，失败不留永久「发布中」
+            publishRecordService.runInTransaction(() -> {
+                craft.setStatus(ContentStatus.PUBLISHED.getCode());
+                craftMapper.updateById(craft);
+            });
             publishRecordService.finish(record, true, null);
             return record;
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             publishRecordService.finish(record, false, e.getMessage());
             throw e;
         }

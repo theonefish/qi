@@ -3,7 +3,8 @@
 		<page-head title="纹饰资料" sub="漆器纹样背后的文化与寓意" compact />
 
 		<view class="motif-card" v-for="m in list" :key="m.id">
-			<image v-if="m.imageUrl" :src="full(m.imageUrl)" mode="aspectFill" class="motif-img" lazy-load />
+			<image v-if="m.imageUrl" :src="full(m.imageUrl)" mode="aspectFill" class="motif-img" lazy-load
+				@click="previewMotif(m.imageUrl)" />
 			<view v-else class="motif-img motif-img-fallback"><text>纹</text></view>
 			<view class="motif-body">
 				<text class="motif-name">{{ m.name }}</text>
@@ -12,30 +13,57 @@
 			</view>
 		</view>
 
-		<empty-state v-if="!loading && list.length === 0" text="暂无已发布纹饰资料" />
+		<empty-state v-if="!loading && loadError" text="纹饰资料加载失败，请检查网络后重试"
+			action-text="重新加载" @action="retry" />
+		<empty-state v-else-if="!loading && list.length === 0" text="暂无已发布纹饰资料" />
 	</view>
 </template>
 
 <script setup>
 	import { ref } from 'vue';
-	import { onShow } from '@dcloudio/uni-app';
+	import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 	import { api, full } from '../../utils/api.js';
 	import { toPlainText } from '../../utils/term.js';
 
 	const list = ref([]);
 	const loading = ref(false);
+	const loadError = ref(false);
+	/** 竞态门闩：onShow 频繁触发时避免旧响应晚到覆盖新数据 */
+	let loadSeq = 0;
 
 	async function load() {
+		const seq = ++loadSeq;
 		loading.value = true;
 		try {
-			list.value = (await api.motifs()) || [];
-		} catch (e) { /* request 已提示 */ } finally {
-			loading.value = false;
+			const data = (await api.motifs()) || [];
+			if (seq !== loadSeq) return;
+			list.value = data;
+			loadError.value = false;
+		} catch (e) {
+			if (seq !== loadSeq) return;
+			// 失败不再伪装成空态，给重试入口
+			loadError.value = true;
+		} finally {
+			if (seq === loadSeq) loading.value = false;
 		}
+	}
+
+	function retry() {
+		load();
+	}
+
+	/** 纹饰大图全屏预览 */
+	function previewMotif(url) {
+		if (url) uni.previewImage({ urls: [full(url)] });
 	}
 
 	onShow(() => {
 		load();
+	});
+
+	onPullDownRefresh(async () => {
+		await load();
+		uni.stopPullDownRefresh();
 	});
 </script>
 

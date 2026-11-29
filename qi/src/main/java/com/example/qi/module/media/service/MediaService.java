@@ -33,14 +33,26 @@ public class MediaService {
     public MediaAsset upload(MultipartFile file, String name, String source, String authorizationNote) {
         String url = fileStorageService.store(file);
         MediaAsset asset = new MediaAsset();
-        asset.setName(name == null || name.isBlank() ? extractFileName(file) : name);
+        asset.setName(clip(name == null || name.isBlank() ? extractFileName(file) : name, 100));
         asset.setUrl(url);
         asset.setMediaType(guessType(url));
-        asset.setSource(source);
-        asset.setAuthorizationNote(authorizationNote);
+        asset.setSource(clip(source, 200));
+        asset.setAuthorizationNote(clip(authorizationNote, 200));
         asset.setFileSize(file.getSize());
         mediaAssetMapper.insert(asset);
         return asset;
+    }
+
+    /** 超长字段截断：上传表单未做长度约束时兜底，避免撞列宽返回 500 */
+    private String clip(String value, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
     }
 
     public Page<MediaAsset> page(long pageNum, long pageSize, String mediaType, String keyword) {

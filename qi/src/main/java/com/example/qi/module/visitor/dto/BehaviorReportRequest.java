@@ -1,6 +1,7 @@
 package com.example.qi.module.visitor.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.util.List;
@@ -19,6 +20,8 @@ public class BehaviorReportRequest {
     @NotBlank(message = "缺少访问会话标识 visitId")
     private String visitId;
 
+    /** 单次上报条数上限：防批量刷事件 */
+    @Size(max = 200, message = "单次上报事件数超出上限（200）")
     private List<Item> events;
 
     @Data

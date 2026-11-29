@@ -36,11 +36,14 @@
               <el-col :span="12">
                 <el-form-item label="主展示图" prop="mainImageUrl">
                   <el-upload :action="uploadConfig.action" :headers="uploadConfig.headers()" :show-file-list="false"
-                    accept="image/*" :on-success="onUploadSuccess" :on-error="() => ElMessage.error('上传失败')">
+                    accept="image/*" :before-upload="(f) => beforeImageUpload(f)"
+                    :on-success="onUploadSuccess" :on-error="() => ElMessage.error('上传失败')">
                     <el-button type="primary" plain>上传图片</el-button>
                   </el-upload>
                   <el-image v-if="form.mainImageUrl" :src="fullUrl(form.mainImageUrl)" fit="cover"
                     style="width: 120px; height: 90px; margin-left: 12px; border-radius: 8px" />
+                  <el-button v-if="form.mainImageUrl" link type="danger" style="margin-left: 8px"
+                    @click="removeMainImage">移除图片</el-button>
                 </el-form-item>
                 <el-form-item label="资料来源" prop="source">
                   <el-input v-model="form.source" placeholder="必填：可核验来源" />
@@ -173,6 +176,8 @@
   import RichEditor from '../components/RichEditor.vue'
   import PhonePreview from '../components/PhonePreview.vue'
   import { previewTextHtml } from '../utils/preview-shared'
+  import { beforeImageUpload, safeValidate } from '../utils/form-shared'
+  import { useUnsavedGuard } from '../composables/use-unsaved-guard'
 
   const route = useRoute()
   const router = useRouter()
@@ -191,6 +196,9 @@
   const publishing = ref(false)
 
   const relationDraft = ref([])
+
+  // 未保存守卫：主表单与关联草稿任一变更即视为脏
+  const { markClean } = useUnsavedGuard([form, relationDraft])
   const newRelation = reactive({ targetType: 'chapter', targetId: null })
   const relationsVisible = ref(false)
 
@@ -255,6 +263,7 @@
       relationDraft.value = (detail.relations || []).map((r) => ({
         targetType: r.targetType, targetId: r.targetId
       }))
+      markClean()
     } catch (e) { /* 拦截器已提示 */ }
   }
 
@@ -267,15 +276,22 @@
     }
   }
 
+  /** 移除主图（上传后可清空重传，而不是只能覆盖） */
+  function removeMainImage() {
+    form.mainImageUrl = ''
+  }
+
   async function save() {
-    await formRef.value.validate()
+    if (!(await safeValidate(formRef.value))) return
     saving.value = true
     try {
       if (artifactId) {
         await artifactApi.update(artifactId, { ...form })
+        markClean()
         ElMessage.success('藏品已保存')
       } else {
         const id = await artifactApi.create({ ...form })
+        markClean()
         ElMessage.success('藏品已创建，可维护关联并在右侧预览')
         router.replace('/artifacts/' + id + '/edit')
         return

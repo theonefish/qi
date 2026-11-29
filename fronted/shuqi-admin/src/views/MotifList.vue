@@ -2,12 +2,17 @@
   <div>
     <el-card shadow="never" class="filter-bar">
       <el-input v-model="keyword" placeholder="纹饰名称" clearable style="width: 200px" @keyup.enter="load(true)" />
+      <el-select v-model="status" placeholder="状态" clearable style="width: 130px" @change="load(true)">
+        <el-option label="草稿" :value="0" />
+        <el-option label="已发布" :value="1" />
+        <el-option label="已下架" :value="2" />
+      </el-select>
       <el-button type="primary" @click="load(true)">查询</el-button>
       <el-button type="danger" plain @click="$router.push('/motifs/new')">新增纹饰</el-button>
     </el-card>
 
     <el-card shadow="never">
-      <el-table :data="list" v-loading="loading" stripe>
+      <el-table :data="list" v-loading="loading" stripe empty-text="暂无纹饰资料，点击右上角「新增纹饰」创建">
         <el-table-column prop="id" label="ID" width="64" />
         <el-table-column label="图片" width="90">
           <template #default="{ row }">
@@ -35,8 +40,9 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination background layout="prev, pager, next, total" :total="total" :page-size="pageSize"
-        v-model:current-page="pageNum" @current-change="load(false)" style="margin-top: 16px" />
+      <el-pagination background layout="prev, pager, next, total, sizes" :total="total"
+        v-model:page-size="pageSize" :page-sizes="[10, 20, 50]" v-model:current-page="pageNum"
+        @current-change="load(false)" @size-change="load(true)" style="margin-top: 16px" />
     </el-card>
 
     <el-dialog v-model="publishVisible" title="发布纹饰" width="480px">
@@ -60,10 +66,11 @@
   const list = ref([])
   const total = ref(0)
   const pageNum = ref(1)
-  const pageSize = 10
+  const pageSize = ref(10)
   const loading = ref(false)
   const publishing = ref(false)
   const keyword = ref('')
+  const status = ref(null)
 
   const publishVisible = ref(false)
   const publishSummary = ref('')
@@ -84,8 +91,9 @@
     loading.value = true
     try {
       const page = await motifApi.page({
-        pageNum: pageNum.value, pageSize,
-        keyword: keyword.value || undefined
+        pageNum: pageNum.value, pageSize: pageSize.value,
+        keyword: keyword.value || undefined,
+        status: status.value ?? undefined
       })
       list.value = page.list || []
       total.value = page.total || 0

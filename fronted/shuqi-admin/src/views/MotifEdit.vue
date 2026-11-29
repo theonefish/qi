@@ -18,11 +18,13 @@
             </el-form-item>
             <el-form-item label="图片">
               <el-upload :action="uploadConfig.action" :headers="uploadConfig.headers()" :show-file-list="false"
-                accept="image/*" :on-success="onUploadSuccess">
+                accept="image/*" :before-upload="(f) => beforeImageUpload(f)" :on-success="onUploadSuccess">
                 <el-button type="primary" plain>上传图片</el-button>
               </el-upload>
               <el-image v-if="form.imageUrl" :src="fullUrl(form.imageUrl)" fit="cover"
                 style="width: 120px; height: 90px; margin-left: 12px; border-radius: 8px" />
+              <el-button v-if="form.imageUrl" link type="danger" style="margin-left: 8px"
+                @click="removeImage">移除图片</el-button>
             </el-form-item>
             <el-form-item label="文化解释" prop="culturalExplain">
               <RichEditor v-model="form.culturalExplain" height="200px" />
@@ -66,6 +68,8 @@
   import RichEditor from '../components/RichEditor.vue'
   import PhonePreview from '../components/PhonePreview.vue'
   import { previewTextHtml } from '../utils/preview-shared'
+  import { beforeImageUpload, richRequiredRule, safeValidate } from '../utils/form-shared'
+  import { useUnsavedGuard } from '../composables/use-unsaved-guard'
 
   const route = useRoute()
   const router = useRouter()
@@ -74,35 +78,51 @@
   const form = reactive({ id: null, name: '', imageUrl: '', culturalExplain: '', source: '' })
   const formRef = ref()
   const saving = ref(false)
+  const { markClean } = useUnsavedGuard(form)
 
   const publishDialog = ref(false)
   const publishSummary = ref('')
 
   const rules = {
     name: [{ required: true, message: '名称必填', trigger: 'blur' }],
-    culturalExplain: [{ required: true, message: '文化解释必填（发布条件）', trigger: 'blur' }],
+    culturalExplain: [richRequiredRule('文化解释必填（发布条件）')],
     source: [{ required: true, message: '资料来源必填', trigger: 'blur' }]
   }
+
+  const loadFailed = ref(false)
 
   async function load() {
     if (!motifId) return
     try {
-      const page = await motifApi.page({ pageNum: 1, pageSize: 100 })
-      const self = (page.list || []).find((m) => m.id === motifId)
-      if (self) Object.assign(form, self)
-    } catch (e) { /* 拦截器已提示 */ }
+      const self = await motifApi.detail(motifId)
+      Object.assign(form, self)
+      loadFailed.value = false
+      markClean()
+    } catch (e) {
+      loadFailed.value = true // 回显失败时禁止保存，防止空表单覆盖原记录
+    }
   }
 
   function onUploadSuccess(resp) {
     if (resp && resp.code === 0 && resp.data) form.imageUrl = resp.data.url
   }
 
+  /** 移除纹饰图（上传后可清空，不必换图覆盖） */
+  function removeImage() {
+    form.imageUrl = ''
+  }
+
   async function save() {
-    await formRef.value.validate()
+    if (!(await safeValidate(formRef.value))) return
+    if (motifId && loadFailed.value) {
+      ElMessage.error('原记录加载失败，已禁止覆盖保存，请刷新重试')
+      return
+    }
     saving.value = true
     try {
       if (motifId) await motifApi.update(motifId, { ...form })
       else await motifApi.create({ ...form })
+      markClean()
       ElMessage.success('已保存')
       router.push('/motifs')
     } catch (e) { /* 拦截器已提示 */ } finally {

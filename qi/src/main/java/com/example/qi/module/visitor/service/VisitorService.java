@@ -14,6 +14,7 @@ import com.example.qi.module.craft.entity.Craft;
 import com.example.qi.module.craft.mapper.CraftMapper;
 import com.example.qi.module.inheritor.entity.Inheritor;
 import com.example.qi.module.inheritor.mapper.InheritorMapper;
+import com.example.qi.module.product.entity.CulturalProduct;
 import com.example.qi.module.visitor.dto.BehaviorReportRequest;
 import com.example.qi.module.visitor.entity.BehaviorEvent;
 import com.example.qi.module.visitor.entity.BrowseHistory;
@@ -25,6 +26,7 @@ import com.example.qi.module.visitor.mapper.UserFavoriteMapper;
 import com.example.qi.module.visitor.mapper.UserProgressMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -50,10 +52,11 @@ public class VisitorService {
     private static final String TYPE_CHAPTER = "chapter";
     private static final String TYPE_CRAFT = "craft";
     private static final String TYPE_INHERITOR = "inheritor";
+    private static final String TYPE_PRODUCT = "product";
     /** 浏览记录支持的内容类型（P1；纹饰无独立详情页，暂不记录） */
-    private static final Set<String> HISTORY_TYPES = Set.of(TYPE_CHAPTER, TYPE_ARTIFACT, TYPE_CRAFT, TYPE_INHERITOR);
+    private static final Set<String> HISTORY_TYPES = Set.of(TYPE_CHAPTER, TYPE_ARTIFACT, TYPE_CRAFT, TYPE_INHERITOR, TYPE_PRODUCT);
     /** 允许前端上报的事件类型；complete_chapter 由完成本章接口内部记录（7.11 口径） */
-    private static final Set<String> REPORTABLE_EVENTS = Set.of("enter_chapter", "view_node", "click_relation", "back_main", "choose_branch");
+    private static final Set<String> REPORTABLE_EVENTS = Set.of("enter_chapter", "view_node", "click_relation", "back_main", "choose_branch", "reselect_branch", "view_product");
 
     private final UserFavoriteMapper favoriteMapper;
     private final UserProgressMapper progressMapper;
@@ -64,6 +67,7 @@ public class VisitorService {
     private final ArtifactMapper artifactMapper;
     private final CraftMapper craftMapper;
     private final InheritorMapper inheritorMapper;
+    private final com.example.qi.module.product.mapper.CulturalProductMapper productMapper;
 
     public record FavoriteItem(Long targetId, String name, String mainImageUrl, LocalDateTime favoriteTime) {
     }
@@ -124,18 +128,26 @@ public class VisitorService {
         return count != null && count > 0;
     }
 
-    /** 收藏列表：已下架或删除的藏品隐藏，不产生死链（5.7） */
+    /** 收藏列表：已下架或删除的藏品隐藏，不产生死链（5.7）；批量取藏品避免逐条查询 */
     public List<FavoriteItem> listFavorites(String anonymousId) {
         checkAnonymous(anonymousId);
         List<UserFavorite> favorites = favoriteMapper.selectList(Wrappers.<UserFavorite>lambdaQuery()
                 .eq(UserFavorite::getAnonymousId, anonymousId)
                 .orderByDesc(UserFavorite::getCreateTime));
+        List<Long> artifactIds = favorites.stream()
+                .filter(f -> TYPE_ARTIFACT.equals(f.getTargetType()))
+                .map(UserFavorite::getTargetId)
+                .distinct()
+                .toList();
+        Map<Long, Artifact> artifacts = artifactIds.isEmpty() ? Map.of()
+                : artifactMapper.selectBatchIds(artifactIds).stream()
+                        .collect(Collectors.toMap(Artifact::getId, a -> a));
         List<FavoriteItem> items = new ArrayList<>();
         for (UserFavorite favorite : favorites) {
             if (!TYPE_ARTIFACT.equals(favorite.getTargetType())) {
                 continue;
             }
-            Artifact artifact = artifactMapper.selectById(favorite.getTargetId());
+            Artifact artifact = artifacts.get(favorite.getTargetId());
             if (artifact == null || artifact.getStatus() != ContentStatus.PUBLISHED.getCode()) {
                 continue;
             }
@@ -165,10 +177,19 @@ public class VisitorService {
         history.setTargetType(targetType);
         history.setTargetId(targetId);
         history.setVisitTime(now);
-        browseHistoryMapper.insert(history);
+        try {
+            browseHistoryMapper.insert(history);
+        } catch (DuplicateKeyException e) {
+            // 并发首访兜底：另一请求已插入同一行，改回刷新浏览时间，不再向访客抛 500
+            browseHistoryMapper.update(null, Wrappers.<BrowseHistory>lambdaUpdate()
+                    .eq(BrowseHistory::getAnonymousId, anonymousId)
+                    .eq(BrowseHistory::getTargetType, targetType)
+                    .eq(BrowseHistory::getTargetId, targetId)
+                    .set(BrowseHistory::getVisitTime, now));
+        }
     }
 
-    /** 浏览记录列表：按最近浏览时间倒序；失效或下架内容自动隐藏（同收藏 5.7 口径） */
+    /** 浏览记录列表：按最近浏览时间倒序；失效或下架内容自动隐藏（同收藏 5.7 口径）；按类型批量取内容避免 N+1 */
     public List<HistoryItem> listHistory(String anonymousId, Integer limit) {
         checkAnonymous(anonymousId);
         int size = limit == null ? 50 : Math.min(Math.max(limit, 1), 100);
@@ -176,14 +197,38 @@ public class VisitorService {
                 .eq(BrowseHistory::getAnonymousId, anonymousId)
                 .orderByDesc(BrowseHistory::getVisitTime)
                 .last("LIMIT " + size));
+        Map<Long, Chapter> chapters = loadByIds(rows, TYPE_CHAPTER,
+                ids -> chapterMapper.selectBatchIds(ids), Chapter::getId);
+        Map<Long, Artifact> artifacts = loadByIds(rows, TYPE_ARTIFACT,
+                ids -> artifactMapper.selectBatchIds(ids), Artifact::getId);
+        Map<Long, Craft> crafts = loadByIds(rows, TYPE_CRAFT,
+                ids -> craftMapper.selectBatchIds(ids), Craft::getId);
+        Map<Long, Inheritor> inheritors = loadByIds(rows, TYPE_INHERITOR,
+                ids -> inheritorMapper.selectBatchIds(ids), Inheritor::getId);
+        Map<Long, CulturalProduct> products = loadByIds(rows, TYPE_PRODUCT,
+                ids -> productMapper.selectBatchIds(ids), CulturalProduct::getId);
         List<HistoryItem> items = new ArrayList<>();
         for (BrowseHistory row : rows) {
-            HistoryItem item = resolveHistory(row);
+            HistoryItem item = resolveHistory(row, chapters, artifacts, crafts, inheritors, products);
             if (item != null) {
                 items.add(item);
             }
         }
         return items;
+    }
+
+    /** 按目标类型从浏览记录中收集 id 并批量加载为 Map（存在性/状态过滤由 resolveHistory 判断） */
+    private <T> Map<Long, T> loadByIds(List<BrowseHistory> rows, String targetType,
+                                       Function<List<Long>, List<T>> loader, Function<T, Long> idGetter) {
+        List<Long> ids = rows.stream()
+                .filter(r -> targetType.equals(r.getTargetType()))
+                .map(BrowseHistory::getTargetId)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return loader.apply(ids).stream().collect(Collectors.toMap(idGetter, t -> t));
     }
 
     /** 清空当前匿名标识的浏览记录（只删个人浏览记录，不影响行为统计） */
@@ -193,10 +238,12 @@ public class VisitorService {
                 .eq(BrowseHistory::getAnonymousId, anonymousId));
     }
 
-    private HistoryItem resolveHistory(BrowseHistory row) {
+    private HistoryItem resolveHistory(BrowseHistory row, Map<Long, Chapter> chapters,
+                                       Map<Long, Artifact> artifacts, Map<Long, Craft> crafts,
+                                       Map<Long, Inheritor> inheritors, Map<Long, CulturalProduct> products) {
         Long targetId = row.getTargetId();
         if (TYPE_CHAPTER.equals(row.getTargetType())) {
-            Chapter chapter = chapterMapper.selectById(targetId);
+            Chapter chapter = chapters.get(targetId);
             if (chapter == null || chapter.getStatus() != ContentStatus.PUBLISHED.getCode()) {
                 return null;
             }
@@ -209,7 +256,7 @@ public class VisitorService {
                     subtitle.toString(), chapter.getCoverUrl(), row.getVisitTime());
         }
         if (TYPE_ARTIFACT.equals(row.getTargetType())) {
-            Artifact artifact = artifactMapper.selectById(targetId);
+            Artifact artifact = artifacts.get(targetId);
             if (artifact == null || artifact.getStatus() != ContentStatus.PUBLISHED.getCode()) {
                 return null;
             }
@@ -220,7 +267,7 @@ public class VisitorService {
                     subtitle, artifact.getMainImageUrl(), row.getVisitTime());
         }
         if (TYPE_CRAFT.equals(row.getTargetType())) {
-            Craft craft = craftMapper.selectById(targetId);
+            Craft craft = crafts.get(targetId);
             if (craft == null || craft.getStatus() != ContentStatus.PUBLISHED.getCode()) {
                 return null;
             }
@@ -228,12 +275,21 @@ public class VisitorService {
                     brief(craft.getOverview()), null, row.getVisitTime());
         }
         if (TYPE_INHERITOR.equals(row.getTargetType())) {
-            Inheritor inheritor = inheritorMapper.selectById(targetId);
+            Inheritor inheritor = inheritors.get(targetId);
             if (inheritor == null || inheritor.getStatus() != ContentStatus.PUBLISHED.getCode()) {
                 return null;
             }
             return new HistoryItem(TYPE_INHERITOR, targetId, inheritor.getName(),
                     brief(inheritor.getIntro()), inheritor.getPhotoUrl(), row.getVisitTime());
+        }
+        if (TYPE_PRODUCT.equals(row.getTargetType())) {
+            CulturalProduct product = products.get(targetId);
+            if (product == null || product.getStatus() != ContentStatus.PUBLISHED.getCode()) {
+                return null;
+            }
+            return new HistoryItem(TYPE_PRODUCT, targetId, product.getName(),
+                    StringUtils.hasText(product.getDisplayPrice()) ? product.getDisplayPrice() : "文创商品",
+                    product.getMainImageUrl(), row.getVisitTime());
         }
         return null;
     }
@@ -264,6 +320,10 @@ public class VisitorService {
             case TYPE_INHERITOR -> {
                 Inheritor inheritor = inheritorMapper.selectById(targetId);
                 yield inheritor != null && inheritor.getStatus() == ContentStatus.PUBLISHED.getCode();
+            }
+            case TYPE_PRODUCT -> {
+                CulturalProduct product = productMapper.selectById(targetId);
+                yield product != null && product.getStatus() == ContentStatus.PUBLISHED.getCode();
             }
             default -> false;
         };
@@ -313,7 +373,20 @@ public class VisitorService {
             progress.setChapterId(chapterId);
             progress.setCompleted(1);
             progress.setCompleteTime(LocalDateTime.now());
-            progressMapper.insert(progress);
+            try {
+                progressMapper.insert(progress);
+            } catch (DuplicateKeyException e) {
+                // 并发首访兜底：另一请求已插入进度行，取现有行补一次完成更新，不再抛 500
+                existing = progressMapper.selectOne(Wrappers.<UserProgress>lambdaQuery()
+                        .eq(UserProgress::getAnonymousId, anonymousId)
+                        .eq(UserProgress::getChapterId, chapterId));
+                if (existing != null && firstTime) {
+                    progressMapper.update(null, Wrappers.<UserProgress>lambdaUpdate()
+                            .eq(UserProgress::getId, existing.getId())
+                            .set(UserProgress::getCompleted, 1)
+                            .set(UserProgress::getCompleteTime, LocalDateTime.now()));
+                }
+            }
         } else if (firstTime) {
             progressMapper.update(null, Wrappers.<UserProgress>lambdaUpdate()
                     .eq(UserProgress::getId, existing.getId())
@@ -395,6 +468,15 @@ public class VisitorService {
         if (!StringUtils.hasText(visitId) || items == null || items.isEmpty()) {
             return 0;
         }
+        // 一次性取回本会话已入库的 enter_chapter/view_node 组合，替代逐条 COUNT 的 N+1 查询
+        List<BehaviorEvent> existing = behaviorEventMapper.selectList(Wrappers.<BehaviorEvent>lambdaQuery()
+                .eq(BehaviorEvent::getAnonymousId, anonymousId)
+                .eq(BehaviorEvent::getVisitId, visitId)
+                .in(BehaviorEvent::getEventType, List.of("enter_chapter", "view_node"))
+                .select(BehaviorEvent::getEventType, BehaviorEvent::getChapterId, BehaviorEvent::getNodeId));
+        Set<String> sessionSeen = existing.stream()
+                .map(e -> e.getEventType() + "#" + e.getChapterId() + "#" + e.getNodeId())
+                .collect(Collectors.toSet());
         int saved = 0;
         for (BehaviorReportRequest.Item item : items) {
             if (item == null || !REPORTABLE_EVENTS.contains(item.getEventType())) {
@@ -408,7 +490,7 @@ public class VisitorService {
             event.setNodeId(item.getNodeId());
             event.setTargetType(item.getTargetType());
             event.setTargetId(item.getTargetId());
-            if (!isValidEvent(event) || isDuplicate(event)) {
+            if (!isValidEvent(event) || isDuplicate(event, sessionSeen)) {
                 continue;
             }
             behaviorEventMapper.insert(event);
@@ -449,20 +531,30 @@ public class VisitorService {
                 .eq(UserProgress::getAnonymousId, anonymousId)
                 .eq(UserProgress::getChapterId, chapterId));
         if (progress == null) {
-            progress = new UserProgress();
-            progress.setAnonymousId(anonymousId);
-            progress.setChapterId(chapterId);
-            mutator.accept(progress);
-            progressMapper.insert(progress);
-        } else {
-            mutator.accept(progress);
-            progressMapper.update(null, Wrappers.<UserProgress>lambdaUpdate()
-                    .eq(UserProgress::getId, progress.getId())
-                    .set(UserProgress::getLastNodeId, progress.getLastNodeId())
-                    // 分支路径必须同步更新，否则断点续读会一直停在首次选择的分支上
-                    .set(UserProgress::getChoicePath, progress.getChoicePath())
-                    .set(UserProgress::getLastReadTime, progress.getLastReadTime()));
+            UserProgress fresh = new UserProgress();
+            fresh.setAnonymousId(anonymousId);
+            fresh.setChapterId(chapterId);
+            mutator.accept(fresh);
+            try {
+                progressMapper.insert(fresh);
+                return;
+            } catch (DuplicateKeyException e) {
+                // 并发首访兜底：另一请求已插入进度行，取现有行落到更新分支，不再抛 500
+                progress = progressMapper.selectOne(Wrappers.<UserProgress>lambdaQuery()
+                        .eq(UserProgress::getAnonymousId, anonymousId)
+                        .eq(UserProgress::getChapterId, chapterId));
+                if (progress == null) {
+                    return; // 理论不可达（插入冲突说明行已存在），防御性返回
+                }
+            }
         }
+        mutator.accept(progress);
+        progressMapper.update(null, Wrappers.<UserProgress>lambdaUpdate()
+                .eq(UserProgress::getId, progress.getId())
+                .set(UserProgress::getLastNodeId, progress.getLastNodeId())
+                // 分支路径必须同步更新，否则断点续读会一直停在首次选择的分支上
+                .set(UserProgress::getChoicePath, progress.getChoicePath())
+                .set(UserProgress::getLastReadTime, progress.getLastReadTime()));
     }
 
     /** 进度计算（5.5）：分母 = 已发布正章数，序章不计入 */
@@ -508,32 +600,34 @@ public class VisitorService {
             // 分支抉择（分支叙事 §10.4）：nodeId=BRANCH 节点，target_id=选项 id
             case "choose_branch" -> event.getChapterId() != null && event.getNodeId() != null
                     && event.getTargetId() != null;
+            // 分支重选（A4 口径补洞）：改主意信号，nodeId=分支节点，无选项 id
+            case "reselect_branch" -> event.getChapterId() != null && event.getNodeId() != null;
+            // 文创商品浏览（A4 口径补洞）：无章节上下文，target_id=商品 id
+            case "view_product" -> event.getTargetId() != null;
             default -> false;
         };
     }
 
     /** 会话内去重（7.11）：同一 visitId 下 enter_chapter 按章节、view_node 按节点只记一次 */
-    private boolean isDuplicate(BehaviorEvent event) {
-        return switch (event.getEventType()) {
-            case "enter_chapter" -> countSame(event, true) > 0;
-            case "view_node" -> countSame(event, false) > 0;
-            default -> false;
-        };
+    /**
+     * enter_chapter 按章去重、view_node 按节点去重；seen 为本会话已入库组合，
+     * 命中即重复，本批新插入的也会同步进 seen（与逐条 COUNT 口径一致）。
+     */
+    private boolean isDuplicate(BehaviorEvent event, Set<String> seen) {
+        String key = event.getEventType() + "#" + event.getChapterId() + "#" + event.getNodeId();
+        if ("enter_chapter".equals(event.getEventType()) || "view_node".equals(event.getEventType())) {
+            return !seen.add(key);
+        }
+        return false;
     }
 
-    private long countSame(BehaviorEvent event, boolean byChapter) {
-        Long count = behaviorEventMapper.selectCount(Wrappers.<BehaviorEvent>lambdaQuery()
-                .eq(BehaviorEvent::getAnonymousId, event.getAnonymousId())
-                .eq(BehaviorEvent::getVisitId, event.getVisitId())
-                .eq(BehaviorEvent::getEventType, event.getEventType())
-                .eq(byChapter, BehaviorEvent::getChapterId, event.getChapterId())
-                .eq(!byChapter, BehaviorEvent::getNodeId, event.getNodeId()));
-        return count == null ? 0 : count;
-    }
-
+    /** 匿名标识：非空 + 格式校验（前端生成的 UUID，36 位），防止超长串入库报 500 或注入任意值 */
     private void checkAnonymous(String anonymousId) {
         if (!StringUtils.hasText(anonymousId)) {
             throw new BusinessException("缺少匿名标识");
+        }
+        if (anonymousId.length() > 64 || !anonymousId.matches("[0-9a-zA-Z_-]+")) {
+            throw new BusinessException("匿名标识格式不正确");
         }
     }
 }

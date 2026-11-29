@@ -147,12 +147,15 @@ public class ArtifactService {
         PublishRecord record = publishRecordService.createPublishing(
                 "content", null, "artifact", id, modifySummary, snapshot);
         try {
-            artifact.setStatus(ContentStatus.PUBLISHED.getCode());
-            artifactMapper.updateById(artifact);
+            // 内容更新放独立事务：与发布记录的创建/收尾解耦，失败不留永久「发布中」
+            publishRecordService.runInTransaction(() -> {
+                artifact.setStatus(ContentStatus.PUBLISHED.getCode());
+                artifactMapper.updateById(artifact);
+            });
             publishRecordService.finish(record, true, null);
             return record;
-        } catch (RuntimeException e) {
-            // 发布失败保留失败记录（7.14），内容状态由事务外最后更新保护
+        } catch (Exception e) {
+            // 发布失败保留失败记录（7.14），内容更新已随事务回滚
             publishRecordService.finish(record, false, e.getMessage());
             throw e;
         }

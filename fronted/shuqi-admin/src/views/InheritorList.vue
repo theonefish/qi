@@ -1,11 +1,18 @@
 <template>
   <div>
     <el-card shadow="never" class="filter-bar">
+      <el-input v-model="keyword" placeholder="姓名 / 简介关键词" clearable style="width: 220px" />
+      <el-select v-model="status" placeholder="状态" clearable style="width: 130px">
+        <el-option label="草稿" :value="0" />
+        <el-option label="已发布" :value="1" />
+        <el-option label="已下架" :value="2" />
+      </el-select>
       <el-button type="danger" plain @click="$router.push('/inheritors/new')">新增传承人</el-button>
     </el-card>
 
     <el-card shadow="never">
-      <el-table :data="list" v-loading="loading" stripe>
+      <el-table :data="pagedList" v-loading="loading" stripe
+        empty-text="暂无传承人资料，点击右上角「新增传承人」创建">
         <el-table-column prop="id" label="ID" width="64" />
         <el-table-column label="照片" width="90">
           <template #default="{ row }">
@@ -41,6 +48,9 @@
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination background layout="prev, pager, next, total, sizes" :total="filteredList.length"
+        v-model:page-size="pageSize" :page-sizes="[10, 20, 50]" v-model:current-page="pageNum"
+        style="margin-top: 16px" />
     </el-card>
 
     <el-dialog v-model="publishVisible" title="发布传承人" width="480px">
@@ -56,7 +66,7 @@
 </template>
 
 <script setup>
-  import { onMounted, ref } from 'vue'
+  import { computed, onMounted, ref } from 'vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { useRouter } from 'vue-router'
   import { inheritorApi } from '../api'
@@ -66,6 +76,26 @@
   const list = ref([])
   const loading = ref(false)
   const publishing = ref(false)
+  // 列表接口为全量返回，关键词与状态在前端过滤（数据量为演示级，够用）
+  const keyword = ref('')
+  const status = ref(null)
+  const pageNum = ref(1)
+  const pageSize = ref(10)
+
+  const filteredList = computed(() => list.value.filter((p) => {
+    if (status.value !== null && status.value !== '' && p.status !== status.value) return false
+    if (keyword.value) {
+      const kw = keyword.value.toLowerCase()
+      const hit = String(p.name || '').toLowerCase().includes(kw) ||
+        plain(p.intro).toLowerCase().includes(kw)
+      if (!hit) return false
+    }
+    return true
+  }))
+  const pagedList = computed(() => {
+    const start = (pageNum.value - 1) * pageSize.value
+    return filteredList.value.slice(start, start + pageSize.value)
+  })
 
   const publishVisible = ref(false)
   const publishSummary = ref('')

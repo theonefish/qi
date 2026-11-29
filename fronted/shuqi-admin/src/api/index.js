@@ -10,7 +10,9 @@ export const authApi = {
 
 export const statsApi = {
   overview: () => http.get('/admin/stats/overview'),
-  chapters: () => http.get('/admin/stats/chapters')
+  chapters: () => http.get('/admin/stats/chapters'),
+  relations: () => http.get('/admin/stats/relations'),
+  branches: () => http.get('/admin/stats/branches')
 }
 
 export const categoryApi = {
@@ -97,6 +99,7 @@ export const inheritorApi = {
 
 export const eventApi = {
   page: (params) => http.get('/admin/timeline-events', { params }),
+  detail: (id) => http.get(`/admin/timeline-events/${id}`),
   create: (data) => http.post('/admin/timeline-events', data),
   update: (id, data) => http.put(`/admin/timeline-events/${id}`, data),
   remove: (id) => http.delete(`/admin/timeline-events/${id}`),
@@ -106,6 +109,7 @@ export const eventApi = {
 
 export const termApi = {
   page: (params) => http.get('/admin/terms', { params }),
+  detail: (id) => http.get(`/admin/terms/${id}`),
   create: (data) => http.post('/admin/terms', data),
   update: (id, data) => http.put(`/admin/terms/${id}`, data),
   remove: (id) => http.delete(`/admin/terms/${id}`),
@@ -116,6 +120,7 @@ export const termApi = {
 
 export const motifApi = {
   page: (params) => http.get('/admin/motifs', { params }),
+  detail: (id) => http.get(`/admin/motifs/${id}`),
   create: (data) => http.post('/admin/motifs', data),
   update: (id, data) => http.put(`/admin/motifs/${id}`, data),
   remove: (id) => http.delete(`/admin/motifs/${id}`),
@@ -129,16 +134,19 @@ export const productApi = {
   detail: (id) => http.get(`/admin/products/${id}`),
   create: (data) => http.post('/admin/products', data),
   update: (id, data) => http.put(`/admin/products/${id}`, data),
+  remove: (id) => http.delete(`/admin/products/${id}`),
   setRelations: (id, targets) => http.put(`/admin/products/${id}/relations`, { targets }),
   publish: (id, modifySummary) => http.post(`/admin/products/${id}/publish`, { modifySummary }),
   offShelf: (id) => http.post(`/admin/products/${id}/off-shelf`),
   publishRecords: (id) => http.get(`/admin/products/${id}/publish-records`)
 }
 
-// 文创商品类别字典：后端当前只提供查询与新增，故不提供改名/删除
+// 文创商品类别字典：查询 / 新增 / 改名排序 / 删除（占用校验在后端）
 export const productCategoryApi = {
   list: () => http.get('/admin/product-categories'),
-  create: (name) => http.post('/admin/product-categories', { name })
+  create: (name, sortOrder) => http.post('/admin/product-categories', { name, sortOrder }),
+  update: (id, data) => http.put(`/admin/product-categories/${id}`, data),
+  remove: (id) => http.delete(`/admin/product-categories/${id}`)
 }
 
 // 意见反馈（FR-12 补充）：分页查看、回复、删除

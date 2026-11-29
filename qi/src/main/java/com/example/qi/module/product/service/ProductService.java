@@ -24,6 +24,7 @@ import com.example.qi.module.relation.entity.ContentRelation;
 import com.example.qi.module.relation.service.RelationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
@@ -164,11 +165,14 @@ public class ProductService {
         PublishRecord record = publishRecordService.createPublishing(
                 "content", null, "product", id, modifySummary, toJson(product));
         try {
-            product.setStatus(ContentStatus.PUBLISHED.getCode());
-            productMapper.updateById(product);
+            // 内容更新放独立事务：与发布记录的创建/收尾解耦，失败不留永久「发布中」
+            publishRecordService.runInTransaction(() -> {
+                product.setStatus(ContentStatus.PUBLISHED.getCode());
+                productMapper.updateById(product);
+            });
             publishRecordService.finish(record, true, null);
             return record;
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             publishRecordService.finish(record, false, e.getMessage());
             throw e;
         }
@@ -178,6 +182,15 @@ public class ProductService {
         CulturalProduct product = requireProduct(id);
         product.setStatus(ContentStatus.OFF_SHELF.getCode());
         productMapper.updateById(product);
+    }
+
+    /** 删除商品：级联清理商品关联（逻辑删除，错建的商品可移除） */
+    @Transactional
+    public void delete(Long id) {
+        requireProduct(id);
+        relationService.deleteBySource("product", id);
+        relationService.deleteByTarget("product", id);
+        productMapper.deleteById(id);
     }
 
     /** 保存关联（ADM-09）：商品可关联藏品、工艺或章节，均为选填 */

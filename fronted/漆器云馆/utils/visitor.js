@@ -2,6 +2,9 @@
 import { api } from './api.js';
 
 const ANON_KEY = 'shuqi_anonymous_id';
+// 行为上报缓冲的落盘键：onHide 时未发出的事件先存 storage，下次启动补报
+const PENDING_EVENTS_KEY = 'shuqi_pending_events';
+const PENDING_LIMIT = 200;
 let visitId = '';
 let behaviorQueue = [];
 let flushTimer = null;
@@ -18,6 +21,7 @@ export function initVisitor() {
 		uni.setStorageSync(ANON_KEY, uuid());
 	}
 	visitId = uuid();
+	flushPendingEvents();
 }
 
 export function anonymousId() {
@@ -34,7 +38,7 @@ export function currentVisitId() {
 }
 
 /**
- * 行为上报（7.11 口径）：攒批 2 秒合并发送，失败静默丢弃，不阻塞阅读。
+ * 行为上报（7.11 口径）：攒批 2 秒合并发送，失败静默落盘，不阻塞阅读。
  * complete_chapter 由后端“完成本章”接口记录，前端不上报。
  */
 export function report(eventType, payload = {}) {
@@ -42,10 +46,44 @@ export function report(eventType, payload = {}) {
 	behaviorQueue.push(Object.assign({ eventType }, payload));
 	if (flushTimer) return;
 	flushTimer = setTimeout(() => {
-		const events = behaviorQueue;
-		behaviorQueue = [];
 		flushTimer = null;
-		if (!events.length) return;
-		api.reportBehaviors({ anonymousId: anonymousId(), visitId: currentVisitId(), events }).catch(() => {});
+		flush();
 	}, 2000);
+}
+
+/** 立即发送当前缓冲（onHide 时调用，避免用户直接退出丢失最后一批事件） */
+export function flushBehaviors() {
+	if (flushTimer) {
+		clearTimeout(flushTimer);
+		flushTimer = null;
+	}
+	flush();
+}
+
+/** 把缓冲事件落盘：发送失败或 App 退出前调用，下次启动补报 */
+function persistPending(events) {
+	if (!events.length) return;
+	const stored = uni.getStorageSync(PENDING_EVENTS_KEY) || [];
+	const merged = stored.concat(events).slice(-PENDING_LIMIT);
+	uni.setStorageSync(PENDING_EVENTS_KEY, merged);
+}
+
+function send(events) {
+	if (!events.length) return;
+	api.reportBehaviors({ anonymousId: anonymousId(), visitId: currentVisitId(), events })
+		.catch(() => persistPending(events)); // 发送失败落盘，不静默丢弃
+}
+
+function flush() {
+	const events = behaviorQueue;
+	behaviorQueue = [];
+	if (events.length) send(events);
+}
+
+/** 启动时补报上次退出前未发出的事件 */
+function flushPendingEvents() {
+	const stored = uni.getStorageSync(PENDING_EVENTS_KEY) || [];
+	if (!stored.length) return;
+	uni.removeStorageSync(PENDING_EVENTS_KEY);
+	send(stored);
 }

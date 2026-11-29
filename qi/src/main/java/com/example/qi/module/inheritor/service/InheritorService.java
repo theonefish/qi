@@ -7,6 +7,8 @@ import com.example.qi.common.HtmlTextUtils;
 import com.example.qi.module.artifact.entity.Artifact;
 import com.example.qi.module.artifact.mapper.ArtifactMapper;
 import com.example.qi.module.auth.service.AuthService;
+import com.example.qi.module.chapter.entity.NodeQuote;
+import com.example.qi.module.chapter.mapper.NodeQuoteMapper;
 import com.example.qi.module.craft.entity.Craft;
 import com.example.qi.module.craft.mapper.CraftMapper;
 import com.example.qi.module.inheritor.entity.Inheritor;
@@ -19,6 +21,7 @@ import com.example.qi.module.relation.service.RelationService;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
@@ -38,6 +41,7 @@ public class InheritorService {
     private final PublishRecordService publishRecordService;
     private final AuthService authService;
     private final RelationService relationService;
+    private final NodeQuoteMapper nodeQuoteMapper;
     private final ArtifactMapper artifactMapper;
     private final CraftMapper craftMapper;
     private final ObjectMapper objectMapper;
@@ -83,8 +87,14 @@ public class InheritorService {
         return id;
     }
 
+    /** 删除传承人：级联清理内容关联与节点口述引用（口述删除需节点一并重建，7.3） */
+    @Transactional
     public void delete(Long id) {
         requireInheritor(id);
+        relationService.deleteBySource("inheritor", id);
+        relationService.deleteByTarget("inheritor", id);
+        nodeQuoteMapper.delete(Wrappers.<NodeQuote>lambdaQuery()
+                .eq(NodeQuote::getInheritorId, id));
         inheritorMapper.deleteById(id);
     }
 
@@ -107,11 +117,14 @@ public class InheritorService {
         PublishRecord record = publishRecordService.createPublishing(
                 "content", null, "inheritor", id, modifySummary, toJson(inheritor));
         try {
-            inheritor.setStatus(ContentStatus.PUBLISHED.getCode());
-            inheritorMapper.updateById(inheritor);
+            // 内容更新放独立事务：与发布记录的创建/收尾解耦，失败不留永久「发布中」
+            publishRecordService.runInTransaction(() -> {
+                inheritor.setStatus(ContentStatus.PUBLISHED.getCode());
+                inheritorMapper.updateById(inheritor);
+            });
             publishRecordService.finish(record, true, null);
             return record;
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             publishRecordService.finish(record, false, e.getMessage());
             throw e;
         }

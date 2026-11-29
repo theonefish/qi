@@ -1,13 +1,43 @@
 <script>
-	import { initVisitor } from './utils/visitor.js';
+	import { initVisitor, flushBehaviors } from './utils/visitor.js';
 
 	export default {
 		onLaunch: function() {
-			// 初始化匿名标识（D-05）与访问会话标识（7.11 口径）
+			// 初始化匿名标识（D-05）与访问会话标识（7.11 口径）；顺带补报上次未发出的行为事件
 			initVisitor();
+			this.checkUpdate();
 		},
 		onShow: function() {},
-		onHide: function() {}
+		onHide: function() {
+			// 用户可能看完章节直接退出：落盘未发出的行为事件，下次启动补报
+			flushBehaviors();
+		},
+		// 全局异常捕获：uniStatistics 关闭且自建上报不含前端异常，先落日志便于排查
+		onError: function(err) {
+			console.error('[global error]', err);
+		},
+		onUnhandledRejection: function(res) {
+			console.error('[unhandled rejection]', res && res.reason);
+		},
+		methods: {
+			/** 小程序热更新检查：版本发布后引导用户重启新包，避免长期停留旧版本 */
+			checkUpdate() {
+				if (!uni.getUpdateManager) return;
+				const manager = uni.getUpdateManager();
+				manager.onUpdateReady(() => {
+					uni.showModal({
+						title: '更新提示',
+						content: '新版本已准备好，是否重启应用？',
+						success: (res) => {
+							if (res.confirm) manager.applyUpdate();
+						}
+					});
+				});
+				manager.onUpdateFailed(() => {
+					console.warn('[update] 新版本下载失败，将在下次启动重试');
+				});
+			}
+		}
 	}
 </script>
 

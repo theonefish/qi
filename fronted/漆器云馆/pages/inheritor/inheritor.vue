@@ -1,7 +1,8 @@
 <template>
 	<view class="page" v-if="person">
 		<view class="head">
-			<image v-if="person.photoUrl" :src="full(person.photoUrl)" class="photo" mode="aspectFill" />
+			<image v-if="person.photoUrl" :src="full(person.photoUrl)" class="photo" mode="aspectFill"
+				lazy-load @click="previewPhoto" />
 			<view v-else class="photo photo-fallback"><text>匠</text></view>
 			<view class="head-info">
 				<text class="kicker">INHERITOR · 传承人</text>
@@ -48,6 +49,10 @@
 		<!-- 术语释义卡：点击正文中的术语词弹出 -->
 		<term-sheet :term="termPopup" @close="termPopup = null" />
 	</view>
+
+	<!-- 加载失败 / 不存在兜底（口径对齐商品详情页）：失败可重试 -->
+	<empty-state v-else-if="loadFailed" text="传承人加载失败，请检查网络后重试" action-text="重新加载" @action="retry" />
+	<empty-state v-else-if="loaded" text="传承人不存在或已下架" />
 </template>
 
 <script setup>
@@ -62,6 +67,10 @@
 	const crafts = ref([]);
 	const termMap = ref({});
 	const termPopup = ref(null);
+	/** 详情加载状态：loadFailed 提供重试，loaded 且无数据说明传承人不存在/已下架 */
+	const loadFailed = ref(false);
+	const loaded = ref(false);
+	let currentId = null;
 
 	/** 批量取术语释义：正文里没有 [[term:ID]] 标记时不发请求 */
 	async function loadTerms(fields) {
@@ -81,6 +90,7 @@
 	}
 
 	async function load(id) {
+		loadFailed.value = false;
 		try {
 			const detail = await api.inheritor(id);
 			person.value = detail.inheritor;
@@ -90,7 +100,23 @@
 			api.recordHistory({ anonymousId: anonymousId(), targetType: 'inheritor', targetId: id }).catch(() => {});
 			// 术语释义按需加载，不阻塞正文展示
 			loadTerms([detail.inheritor.intro, detail.inheritor.career, detail.inheritor.story]);
-		} catch (e) { /* request 已提示 */ }
+		} catch (e) {
+			// 区分失败与不存在：失败给重试入口，不再整页空白
+			loadFailed.value = true;
+		} finally {
+			loaded.value = true;
+		}
+	}
+
+	/** 失败重试：按上次请求的 id 重新拉取 */
+	function retry() {
+		if (currentId) load(currentId);
+	}
+
+	/** 人物照片全屏预览 */
+	function previewPhoto() {
+		const url = person.value && person.value.photoUrl;
+		if (url) uni.previewImage({ urls: [full(url)] });
 	}
 
 	function goArtifact(id) {
@@ -102,7 +128,12 @@
 	}
 
 	onLoad((options) => {
-		if (options.id) load(Number(options.id));
+		if (options.id) {
+			currentId = Number(options.id);
+			load(currentId);
+		} else {
+			loaded.value = true; // 无 id 直接按「不存在」兜底，不再整页空白
+		}
 	});
 </script>
 

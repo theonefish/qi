@@ -30,6 +30,7 @@ import com.example.qi.module.relation.service.RelationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
@@ -133,13 +134,15 @@ public class ChapterService {
         return request.getId();
     }
 
-    /** 删除章节：节点一并逻辑删除（7.10 软删除） */
+    /** 删除章节：节点扩展数据与分支关系级联清理，内容关联一并清理，节点一并逻辑删除（7.10 软删除） */
+    @Transactional
     public void delete(Long id) {
         Chapter chapter = requireChapter(id);
-        chapterNodeMapper.delete(Wrappers.<ChapterNode>lambdaQuery()
-                .eq(ChapterNode::getChapterId, id));
+        int nodeCount = chapterNodeService.deleteAllByChapter(id);
+        relationService.deleteBySource("chapter", id);
+        relationService.deleteByTarget("chapter", id);
         chapterMapper.deleteById(id);
-        log.info("章节删除（节点一并删除）：chapterId={} title={}", id, chapter.getTitle());
+        log.info("章节删除（节点一并删除）：chapterId={} title={} 节点数={}", id, chapter.getTitle(), nodeCount);
     }
 
     public PublishRecord publish(Long id, String modifySummary) {
@@ -149,12 +152,15 @@ public class ChapterService {
         PublishRecord record = publishRecordService.createPublishing(
                 "content", null, "chapter", id, modifySummary, snapshot);
         try {
-            chapter.setStatus(ContentStatus.PUBLISHED.getCode());
-            chapterMapper.updateById(chapter);
+            // 内容更新放独立事务：与发布记录的创建/收尾解耦，失败不留永久「发布中」
+            publishRecordService.runInTransaction(() -> {
+                chapter.setStatus(ContentStatus.PUBLISHED.getCode());
+                chapterMapper.updateById(chapter);
+            });
             publishRecordService.finish(record, true, null);
             log.info("章节发布成功：chapterId={} title={} modifySummary={}", id, chapter.getTitle(), modifySummary);
             return record;
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             publishRecordService.finish(record, false, e.getMessage());
             log.error("章节发布失败：chapterId={} title={}", id, chapter.getTitle(), e);
             throw e;
@@ -366,7 +372,7 @@ public class ChapterService {
         return refs.stream().map(r -> map.get(r.getMediaId())).filter(Objects::nonNull).toList();
     }
 
-    /** 关联卡过滤：藏品要求已发布；工艺/传承人当前仅要求存在（TODO 目标已发布校验，5.4） */
+    /** 关联卡过滤：仅返回目标已发布的关联卡（5.4；目标存在性在关联保存时已校验） */
     private List<AppRelationCard> buildRelationCards(Long chapterId) {
         List<AppRelationCard> cards = new ArrayList<>();
         for (ContentRelation relation : relationService.listBySource("chapter", chapterId)) {

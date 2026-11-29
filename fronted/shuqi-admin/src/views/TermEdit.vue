@@ -62,6 +62,8 @@
   import RichEditor from '../components/RichEditor.vue'
   import PhonePreview from '../components/PhonePreview.vue'
   import { previewTextHtml } from '../utils/preview-shared'
+  import { richRequiredRule, safeValidate } from '../utils/form-shared'
+  import { useUnsavedGuard } from '../composables/use-unsaved-guard'
 
   const route = useRoute()
   const router = useRouter()
@@ -71,6 +73,7 @@
   const formRef = ref()
   const saving = ref(false)
   const publishing = ref(false)
+  const { markClean, isDirty } = useUnsavedGuard(form)
 
   const publishDialog = ref(false)
   const publishSummary = ref('')
@@ -78,24 +81,34 @@
 
   const rules = {
     name: [{ required: true, message: '术语必填', trigger: 'blur' }],
-    definition: [{ required: true, message: '释义必填（发布条件）', trigger: 'blur' }]
+    definition: [richRequiredRule('释义必填（发布条件）')]
   }
+
+  const loadFailed = ref(false)
 
   async function load() {
     if (!termId) return
     try {
-      const page = await termApi.page({ pageNum: 1, pageSize: 100 })
-      const self = (page.list || []).find((t) => t.id === termId)
-      if (self) Object.assign(form, self)
-    } catch (e) { /* 拦截器已提示 */ }
+      const self = await termApi.detail(termId)
+      Object.assign(form, self)
+      loadFailed.value = false
+      markClean()
+    } catch (e) {
+      loadFailed.value = true // 回显失败时禁止保存，防止空表单覆盖原记录
+    }
   }
 
   async function save() {
-    await formRef.value.validate()
+    if (!(await safeValidate(formRef.value))) return
+    if (termId && loadFailed.value) {
+      ElMessage.error('原记录加载失败，已禁止覆盖保存，请刷新重试')
+      return
+    }
     saving.value = true
     try {
       if (termId) await termApi.update(termId, { ...form })
       else await termApi.create({ ...form })
+      markClean()
       ElMessage.success('已保存')
       router.push('/terms')
     } catch (e) { /* 拦截器已提示 */ } finally {

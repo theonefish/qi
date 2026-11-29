@@ -4,7 +4,11 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.example.qi.module.artifact.entity.Artifact;
 import com.example.qi.module.artifact.mapper.ArtifactMapper;
 import com.example.qi.module.chapter.entity.Chapter;
+import com.example.qi.module.chapter.entity.ChapterNode;
+import com.example.qi.module.chapter.entity.NodeChoice;
 import com.example.qi.module.chapter.mapper.ChapterMapper;
+import com.example.qi.module.chapter.mapper.ChapterNodeMapper;
+import com.example.qi.module.chapter.mapper.NodeChoiceMapper;
 import com.example.qi.module.craft.mapper.CraftMapper;
 import com.example.qi.module.inheritor.mapper.InheritorMapper;
 import com.example.qi.module.visitor.entity.BehaviorEvent;
@@ -15,9 +19,13 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 参观行为统计（ADM-11 / ADM-02）：汇总口径见主文档 7.11。
@@ -29,6 +37,8 @@ public class StatsService {
 
     private final BehaviorEventMapper behaviorEventMapper;
     private final ChapterMapper chapterMapper;
+    private final ChapterNodeMapper chapterNodeMapper;
+    private final NodeChoiceMapper nodeChoiceMapper;
     private final ArtifactMapper artifactMapper;
     private final CraftMapper craftMapper;
     private final InheritorMapper inheritorMapper;
@@ -105,6 +115,69 @@ public class StatsService {
                     asLong(row.get("target_id")),
                     asLong(row.get("cnt"))));
         }
+        return stats;
+    }
+
+    /**
+     * 分支决策统计（后续功能规划第 5 项）：每个分支节点的各选项被选次数/占比的数据源。
+     * choose_branch 事件：node_id = 分支节点，target_id = 选项 id（chapter.vue 上报口径）。
+     */
+    public record BranchChoiceStat(Long chapterId, String chapterTitle, Long nodeId, String nodeTitle,
+                                   Long choiceId, String label, long count) {
+    }
+
+    public List<BranchChoiceStat> branchStats() {
+        List<Map<String, Object>> rows = behaviorEventMapper.selectMaps(
+                new QueryWrapper<BehaviorEvent>()
+                        .select("chapter_id", "target_id", "COUNT(*) AS cnt")
+                        .eq("event_type", "choose_branch")
+                        .groupBy("chapter_id", "target_id"));
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        // 选项文案与所属分支节点
+        List<Long> choiceIds = rows.stream()
+                .map(r -> asLong(r.get("target_id")))
+                .filter(id -> id > 0)
+                .distinct()
+                .toList();
+        Map<Long, NodeChoice> choices = choiceIds.isEmpty() ? Map.of()
+                : nodeChoiceMapper.selectBatchIds(choiceIds).stream()
+                        .collect(Collectors.toMap(NodeChoice::getId, c -> c));
+        Set<Long> nodeIds = new HashSet<>();
+        choices.values().forEach(c -> nodeIds.add(c.getNodeId()));
+        Map<Long, ChapterNode> nodes = nodeIds.isEmpty() ? Map.of()
+                : chapterNodeMapper.selectBatchIds(nodeIds).stream()
+                        .collect(Collectors.toMap(ChapterNode::getId, n -> n));
+        Set<Long> chapterIds = new HashSet<>();
+        rows.forEach(r -> chapterIds.add(asLong(r.get("chapter_id"))));
+        Map<Long, Chapter> chapters = chapterIds.isEmpty() ? Map.of()
+                : chapterMapper.selectBatchIds(chapterIds).stream()
+                        .collect(Collectors.toMap(Chapter::getId, c -> c));
+        List<BranchChoiceStat> stats = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Long choiceId = asLong(row.get("target_id"));
+            NodeChoice choice = choices.get(choiceId);
+            if (choice == null) {
+                continue; // 选项可能已被重编排删除，无法归属章节/节点
+            }
+            ChapterNode node = nodes.get(choice.getNodeId());
+            Chapter chapter = chapters.get(asLong(row.get("chapter_id")));
+            stats.add(new BranchChoiceStat(
+                    asLong(row.get("chapter_id")),
+                    chapter == null ? null : chapter.getTitle(),
+                    choice.getNodeId(),
+                    node == null ? null : node.getTitle(),
+                    choiceId,
+                    choice.getLabel(),
+                    asLong(row.get("cnt"))));
+        }
+        // 章节顺序 → 分支节点 → 选项次数倒序，后台直接按此顺序渲染条形图
+        stats.sort(Comparator.comparing(BranchChoiceStat::chapterId,
+                Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(BranchChoiceStat::nodeId,
+                        Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(BranchChoiceStat::count, Comparator.reverseOrder()));
         return stats;
     }
 

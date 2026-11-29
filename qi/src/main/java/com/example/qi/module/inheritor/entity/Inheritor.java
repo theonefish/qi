@@ -33,7 +33,7 @@ public class Inheritor {
 
     private String source;
 
-    /** 0 未审核 / 1 已审核（D-20，本轮暂不提供审核操作） */
+    /** 0 未审核 / 1 已审核（D-20；审核入口在传承人列表与编辑页） */
     private Integer auditStatus;
 
     private String auditBy;

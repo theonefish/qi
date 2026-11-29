@@ -61,6 +61,10 @@
 		<!-- 术语释义卡：点击正文中的术语词弹出 -->
 		<term-sheet :term="termPopup" @close="termPopup = null" />
 	</view>
+
+	<!-- 加载失败 / 不存在兜底（口径对齐商品详情页）：失败可重试 -->
+	<empty-state v-else-if="loadFailed" text="藏品加载失败，请检查网络后重试" action-text="重新加载" @action="retry" />
+	<empty-state v-else-if="loaded" text="藏品不存在或已下架" />
 </template>
 
 <script setup>
@@ -71,6 +75,10 @@
 	import { collectTermIdsFromHtml } from '../../utils/term.js';
 
 	const artifact = ref(null);
+	/** 详情加载状态：loadFailed 提供重试，loaded 且无数据说明藏品不存在/已下架 */
+	const loadFailed = ref(false);
+	const loaded = ref(false);
+	let currentId = null;
 	const categoryName = ref('');
 	const relations = ref([]);
 	const favorited = ref(false);
@@ -104,6 +112,7 @@
 	}
 
 	async function load(id) {
+		loadFailed.value = false;
 		try {
 			const detail = await api.artifact(id);
 			artifact.value = detail.artifact;
@@ -115,7 +124,17 @@
 			favorited.value = await api.isFavorite(anonymousId(), 'artifact', id);
 			// 术语释义按需加载，不阻塞正文展示
 			loadTerms([detail.artifact.craftDesc, detail.artifact.story, detail.artifact.motifMeaning]);
-		} catch (e) { /* request 已提示 */ }
+		} catch (e) {
+			// 区分失败与不存在：失败给重试入口，不再整页空白
+			loadFailed.value = true;
+		} finally {
+			loaded.value = true;
+		}
+	}
+
+	/** 失败重试：按上次请求的 id 重新拉取 */
+	function retry() {
+		if (currentId) load(currentId);
 	}
 
 	async function toggleFavorite() {
@@ -157,7 +176,12 @@
 	}
 
 	onLoad((options) => {
-		if (options.id) load(Number(options.id));
+		if (options.id) {
+			currentId = Number(options.id);
+			load(currentId);
+		} else {
+			loaded.value = true; // 无 id 直接按「不存在」兜底，不再整页空白
+		}
 	});
 </script>
 

@@ -27,9 +27,13 @@
               <el-col :span="12">
                 <el-form-item label="照片" prop="photoUrl">
                   <el-upload :action="uploadConfig.action" :headers="uploadConfig.headers()" :show-file-list="false"
-                    accept="image/*" :on-success="onUploadSuccess">
+                    accept="image/*" :before-upload="(f) => beforeImageUpload(f)" :on-success="onUploadSuccess">
                     <el-button type="primary" plain>上传照片</el-button>
                   </el-upload>
+                  <el-image v-if="form.photoUrl" :src="fullUrl(form.photoUrl)" fit="cover"
+                    style="width: 90px; height: 90px; margin-left: 12px; border-radius: 8px" />
+                  <el-button v-if="form.photoUrl" link type="danger" style="margin-left: 8px"
+                    @click="removePhoto">移除照片</el-button>
                 </el-form-item>
               </el-col>
             </el-row>
@@ -146,6 +150,8 @@
   import RichEditor from '../components/RichEditor.vue'
   import PhonePreview from '../components/PhonePreview.vue'
   import { previewTextHtml } from '../utils/preview-shared'
+  import { beforeImageUpload, richRequiredRule, safeValidate } from '../utils/form-shared'
+  import { useUnsavedGuard } from '../composables/use-unsaved-guard'
 
   const route = useRoute()
   const router = useRouter()
@@ -163,6 +169,9 @@
   const publishDialog = ref(false)
   const publishSummary = ref('')
 
+  // 未保存守卫：主表单与关联草稿任一变更即视为脏
+  const { markClean } = useUnsavedGuard([form, relationDraft])
+
   const works = computed(() => relationDraft.value
     .filter((r) => r.targetType === 'artifact')
     .map((r) => artifacts.value.find((a) => a.id === r.targetId)).filter(Boolean))
@@ -173,7 +182,7 @@
 
   const rules = {
     name: [{ required: true, message: '姓名必填', trigger: 'blur' }],
-    intro: [{ required: true, message: '简介必填（发布条件）', trigger: 'blur' }],
+    intro: [richRequiredRule('简介必填（发布条件）')],
     photoUrl: [{ required: true, message: '照片必传（发布条件）', trigger: 'change' }],
     source: [{ required: true, message: '资料来源必填', trigger: 'blur' }]
   }
@@ -210,6 +219,7 @@
       relationDraft.value = (relations || []).map((r) => ({
         targetType: r.targetType, targetId: r.targetId
       }))
+      markClean()
     } catch (e) { /* 拦截器已提示 */ }
   }
 
@@ -220,15 +230,22 @@
     }
   }
 
+  /** 移除照片（上传后可清空，不必换图覆盖） */
+  function removePhoto() {
+    form.photoUrl = ''
+  }
+
   async function save() {
-    await formRef.value.validate()
+    if (!(await safeValidate(formRef.value))) return
     saving.value = true
     try {
       if (inheritorId) {
         await inheritorApi.update(inheritorId, { ...form })
+        markClean()
         ElMessage.success('传承人已保存')
       } else {
         const id = await inheritorApi.create({ ...form })
+        markClean()
         ElMessage.success('传承人已创建，可维护关联并在右侧预览')
         router.replace('/inheritors/' + id + '/edit')
         return

@@ -103,6 +103,8 @@
 	import { onShow } from '@dcloudio/uni-app';
 	import { api, full } from '../../utils/api.js';
 	import { anonymousId } from '../../utils/visitor.js';
+	import { goPage } from '../../utils/nav.js';
+	import { chapterOrderAt } from '../../utils/chapter.js';
 
 	const lastRead = ref(null);
 	const completedMain = ref(0);
@@ -125,11 +127,14 @@
 			sub: '从历史、工艺、器物与传承人四个角度，认识成都漆艺'
 		}];
 		chapters.value.filter((c) => c.coverUrl).slice(0, 3).forEach((c) => {
+			// 章号用统一口径（chapter.js）：sortOrder 含序章编号时直接用会与进度页对不上
+			const idx = chapters.value.indexOf(c);
+			const order = chapterOrderAt(chapters.value, idx);
 			list.push({
 				id: 'chapter-' + c.id,
 				chapterId: c.id,
 				cover: full(c.coverUrl),
-				eyebrow: (c.chapterType === 0 ? '序章' : '第 ' + c.sortOrder + ' 章') + ' · CHAPTER',
+				eyebrow: (c.chapterType === 0 ? '序章' : '第 ' + order + ' 章') + ' · CHAPTER',
 				title: c.title,
 				sub: c.subtitle || c.summary || ''
 			});
@@ -160,22 +165,35 @@
 		if (s.brand) {
 			uni.switchTab({ url: '/pages/exhibition/exhibition' });
 		} else {
-			uni.navigateTo({ url: '/pages/chapter/chapter?id=' + s.chapterId });
+			goPage('/pages/chapter/chapter?id=' + s.chapterId);
 		}
 	}
 
-	/** 主行动：有续读记录回到上次位置，否则直接进入第一章（云展馆已改为藏品鉴赏） */
+	function goChapter(id, nodeId) {
+		goPage('/pages/chapter/chapter?id=' + id + (nodeId ? '&nodeId=' + nodeId : ''));
+	}
+
+	/** 主行动：有续读记录回到上次位置（校验章节仍已发布），否则直接进入第一章（云展馆已改为藏品鉴赏） */
 	async function startVisit() {
 		if (lastRead.value) {
-			const url = '/pages/chapter/chapter?id=' + lastRead.value.chapterId +
-				(lastRead.value.nodeId ? '&nodeId=' + lastRead.value.nodeId : '');
-			uni.navigateTo({ url });
-			return;
+			try {
+				const list = (await api.chapters()) || [];
+				if (list.some((c) => c.id === lastRead.value.chapterId)) {
+					goChapter(lastRead.value.chapterId, lastRead.value.nodeId);
+					return;
+				}
+				// 续读章节已下架或失效：清掉记录，落到「进入第一章」
+				lastRead.value = null;
+			} catch (e) {
+				// 章节列表拉取失败（弱网）：不校验直接跳，由章节页失败态兜底
+				goChapter(lastRead.value.chapterId, lastRead.value.nodeId);
+				return;
+			}
 		}
 		try {
 			const first = ((await api.chapters()) || [])[0];
 			if (first) {
-				uni.navigateTo({ url: '/pages/chapter/chapter?id=' + first.id });
+				goChapter(first.id, null);
 			} else {
 				uni.showToast({ title: '暂无已发布章节', icon: 'none' });
 			}
@@ -183,7 +201,7 @@
 	}
 
 	function go(url, isTab) {
-		isTab ? uni.switchTab({ url }) : uni.navigateTo({ url });
+		isTab ? uni.switchTab({ url }) : goPage(url);
 	}
 
 	onShow(() => {

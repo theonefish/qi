@@ -37,9 +37,15 @@ public class AdminTimelineEventController {
     public Result<PageResult<TimelineEvent>> page(
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "10") long pageSize,
-            @RequestParam(required = false) String keyword) {
-        Page<TimelineEvent> page = timelineEventService.page(pageNum, pageSize, keyword);
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer status) {
+        Page<TimelineEvent> page = timelineEventService.page(pageNum, pageSize, keyword, status);
         return Result.ok(PageResult.of(page));
+    }
+
+    @GetMapping("/{id}")
+    public Result<TimelineEvent> detail(@PathVariable Long id) {
+        return Result.ok(timelineEventService.detail(id));
     }
 
     @PostMapping

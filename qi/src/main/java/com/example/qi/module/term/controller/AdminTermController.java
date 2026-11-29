@@ -40,9 +40,15 @@ public class AdminTermController {
     public Result<PageResult<Term>> page(
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "10") long pageSize,
-            @RequestParam(required = false) String keyword) {
-        Page<Term> page = termService.page(pageNum, pageSize, keyword);
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer status) {
+        Page<Term> page = termService.page(pageNum, pageSize, keyword, status);
         return Result.ok(PageResult.of(page));
+    }
+
+    @GetMapping("/{id}")
+    public Result<Term> detail(@PathVariable Long id) {
+        return Result.ok(termService.detail(id));
     }
 
     @PostMapping

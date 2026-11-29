@@ -7,6 +7,7 @@ import com.example.qi.module.publish.entity.PublishRecord;
 import com.example.qi.module.publish.mapper.PublishRecordMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 
@@ -26,6 +27,7 @@ public class PublishRecordService {
 
     private final PublishRecordMapper publishRecordMapper;
     private final AuthService authService;
+    private final TransactionTemplate transactionTemplate;
 
     /** 计算某内容对象/页面的下一个版本号（按对象独立递增，7.15.7） */
     public int nextVersion(String recordType, String pageCode, String objectType, Long objectId) {
@@ -63,6 +65,15 @@ public class PublishRecordService {
         record.setPublishStatus(success ? SUCCESS : FAILED);
         record.setFailReason(failReason);
         publishRecordMapper.updateById(record);
+    }
+
+    /**
+     * 在独立事务中执行发布写入（内容状态更新等），任一步失败整体回滚。
+     * 发布记录由调用方在事务外创建/收尾（本方法刻意不触碰 record），
+     * 因此内容回滚后失败记录仍可正常回写，不会留下永久「发布中」（7.15.4）。
+     */
+    public void runInTransaction(Runnable action) {
+        transactionTemplate.executeWithoutResult(status -> action.run());
     }
 
     /** 内容发布记录分页（ADM-13：后台统一查看，仅查看不回滚，D-23） */

@@ -18,7 +18,7 @@
     </el-card>
 
     <el-card shadow="never">
-      <el-table :data="list" v-loading="loading" stripe>
+      <el-table :data="list" v-loading="loading" stripe empty-text="暂无文创商品，点击右上角「新增商品」创建">
         <el-table-column prop="id" label="ID" width="64" />
         <el-table-column label="主图" width="90">
           <template #default="{ row }">
@@ -38,25 +38,34 @@
             <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="250" fixed="right">
+        <el-table-column label="操作" width="290" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="$router.push('/products/' + row.id + '/edit')">编辑</el-button>
             <el-button link type="warning" v-if="row.status !== 1" @click="publish(row)">发布</el-button>
             <el-button link type="danger" v-if="row.status === 1" @click="offShelf(row)">下架</el-button>
-            <el-button link type="info" @click="openRecords(row)">发布记录</el-button>
+            <el-button link type="info" @click="openRecords(row)">记录</el-button>
+            <el-button link type="danger" @click="removeProduct(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination background layout="prev, pager, next, total" :total="total" :page-size="pageSize"
-        v-model:current-page="pageNum" @current-change="load(false)" style="margin-top: 16px" />
+      <el-pagination background layout="prev, pager, next, total, sizes" :total="total"
+        v-model:page-size="pageSize" :page-sizes="[10, 20, 50]"
+        v-model:current-page="pageNum" @current-change="load(false)" @size-change="load(true)"
+        style="margin-top: 16px" />
     </el-card>
 
-    <!-- 类别字典：受控字典，后端仅支持查询与新增 -->
-    <el-dialog v-model="categoriesVisible" title="商品类别字典" width="460px">
+    <!-- 类别字典：受控字典，支持新增 / 改名排序 / 删除（占用校验在后端） -->
+    <el-dialog v-model="categoriesVisible" title="商品类别字典" width="520px">
       <el-table :data="categories" size="small" max-height="260">
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="name" label="类别名称" />
         <el-table-column prop="sortOrder" label="排序" width="80" />
+        <el-table-column label="操作" width="130">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="editCategory(row)">编辑</el-button>
+            <el-button link type="danger" @click="removeCategory(row)">删除</el-button>
+          </template>
+        </el-table-column>
       </el-table>
       <div style="display: flex; gap: 10px; margin-top: 14px">
         <el-input v-model="newCategoryName" placeholder="新增类别名称" maxlength="20" @keyup.enter="addCategory" />
@@ -102,7 +111,7 @@
   const list = ref([])
   const total = ref(0)
   const pageNum = ref(1)
-  const pageSize = 10
+  const pageSize = ref(10)
   const loading = ref(false)
 
   // 查询条件与表格分页分离：重置时只清筛选，不影响当前页
@@ -147,7 +156,7 @@
     try {
       const page = await productApi.page({
         pageNum: pageNum.value,
-        pageSize,
+        pageSize: pageSize.value,
         name: query.name || undefined,
         categoryId: query.categoryId || undefined,
         status: query.status === null || query.status === '' ? undefined : query.status
@@ -188,6 +197,62 @@
     } catch (e) { /* 拦截器已提示 */ } finally {
       categorySaving.value = false
     }
+  }
+
+  /** 编辑类别：prompt 改名与排序（字典项少，轻交互够用） */
+  async function editCategory(row) {
+    let value
+    try {
+      const result = await ElMessageBox.prompt(
+        '修改类别名称与排序（数字小的排前面）', '编辑类别',
+        {
+          inputValue: row.name,
+          inputPattern: /\S+/,
+          inputErrorMessage: '名称不能为空',
+          inputPlaceholder: '类别名称'
+        }
+      )
+      value = result.value
+    } catch (e) {
+      return
+    }
+    try {
+      await productCategoryApi.update(row.id, { name: value.trim(), sortOrder: row.sortOrder })
+      ElMessage.success('类别已更新')
+      await loadCategories()
+      load(false)
+    } catch (e) { /* 拦截器已提示 */ }
+  }
+
+  /** 删除类别：仍被商品占用时后端拒绝并提示 */
+  async function removeCategory(row) {
+    try {
+      await ElMessageBox.confirm(`删除类别「${row.name}」？`, '删除类别', { type: 'warning' })
+    } catch (e) {
+      return
+    }
+    try {
+      await productCategoryApi.remove(row.id)
+      ElMessage.success('类别已删除')
+      await loadCategories()
+      load(false)
+    } catch (e) { /* 占用提示由拦截器弹出 */ }
+  }
+
+  /** 删除商品（逻辑删除，关联一并清理） */
+  async function removeProduct(row) {
+    try {
+      await ElMessageBox.confirm(
+        `删除商品「${row.name}」？其关联关系将一并清理，不可恢复。`, '删除商品', { type: 'warning' }
+      )
+    } catch (e) {
+      return
+    }
+    try {
+      await productApi.remove(row.id)
+      ElMessage.success('已删除')
+      load(false)
+    } catch (e) { /* 拦截器已提示 */ }
   }
 
   function publish(row) {

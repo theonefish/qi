@@ -37,11 +37,14 @@
               <el-col :span="12">
                 <el-form-item label="主图" prop="mainImageUrl">
                   <el-upload :action="uploadConfig.action" :headers="uploadConfig.headers()" :show-file-list="false"
-                    accept="image/*" :on-success="onMainUpload" :on-error="() => ElMessage.error('上传失败')">
+                    accept="image/*" :before-upload="(f) => beforeImageUpload(f)"
+                    :on-success="onMainUpload" :on-error="() => ElMessage.error('上传失败')">
                     <el-button type="primary" plain>上传主图</el-button>
                   </el-upload>
                   <el-image v-if="form.mainImageUrl" :src="fullUrl(form.mainImageUrl)" fit="cover"
                     style="width: 120px; height: 90px; margin-left: 12px; border-radius: 8px" />
+                  <el-button v-if="form.mainImageUrl" link type="danger" style="margin-left: 8px"
+                    @click="removeMainImage">移除图片</el-button>
                 </el-form-item>
                 <el-form-item label="图片来源授权" prop="imageAuthNote">
                   <el-input v-model="form.imageAuthNote" placeholder="发布必填：图片来源与授权说明" maxlength="500" />
@@ -55,16 +58,23 @@
               </el-col>
             </el-row>
 
-            <!-- 图片组：竖版画廊常用多图，上传后可单独移除 -->
+            <!-- 图片组：竖版画廊常用多图，上传后可排序/移除 -->
             <el-form-item label="图片组">
               <div class="gallery">
                 <div class="gallery-item" v-for="(img, i) in form.images" :key="img + '-' + i">
                   <el-image :src="fullUrl(img)" fit="cover" class="gallery-img"
                     :preview-src-list="[fullUrl(img)]" preview-teleported />
                   <span class="gallery-del" @click="removeImage(i)">×</span>
+                  <span class="gallery-ops">
+                    <span class="gallery-op" :class="{ off: i === 0 }" title="前移"
+                      @click="moveImage(i, -1)">‹</span>
+                    <span class="gallery-op" :class="{ off: i === form.images.length - 1 }" title="后移"
+                      @click="moveImage(i, 1)">›</span>
+                  </span>
                 </div>
                 <el-upload :action="uploadConfig.action" :headers="uploadConfig.headers()" :show-file-list="false"
-                  accept="image/*" :on-success="onGalleryUpload" :on-error="() => ElMessage.error('上传失败')">
+                  accept="image/*" :before-upload="(f) => beforeImageUpload(f)"
+                  :on-success="onGalleryUpload" :on-error="() => ElMessage.error('上传失败')">
                   <div class="gallery-add">＋</div>
                 </el-upload>
               </div>
@@ -182,12 +192,14 @@
 <script setup>
   import { computed, onMounted, reactive, ref } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
-  import { ElMessage } from 'element-plus'
+  import { ElMessage, ElMessageBox } from 'element-plus'
   import { artifactApi, chapterApi, craftApi, productApi, productCategoryApi, uploadConfig } from '../api'
   import { fullUrl } from '../api/http'
   import RichEditor from '../components/RichEditor.vue'
   import PhonePreview from '../components/PhonePreview.vue'
   import { previewTextHtml } from '../utils/preview-shared'
+  import { beforeImageUpload, safeValidate, validateHttpUrl } from '../utils/form-shared'
+  import { useUnsavedGuard } from '../composables/use-unsaved-guard'
 
   const route = useRoute()
   const router = useRouter()
@@ -210,6 +222,9 @@
   const newRelation = reactive({ targetType: 'chapter', targetId: null })
   const relationsVisible = ref(false)
 
+  // 未保存守卫：主表单、图片组与关联草稿任一变更即视为脏
+  const { markClean, isDirty } = useUnsavedGuard([form, relationDraft])
+
   const publishDialog = ref(false)
   const publishSummary = ref('')
   const recordsVisible = ref(false)
@@ -218,7 +233,14 @@
   // 表单阶段只校验“能不能建出来”，发布必填项交给后端 5.2 校验统一提示
   const rules = {
     name: [{ required: true, message: '商品名称必填', trigger: 'blur' }],
-    categoryId: [{ required: true, message: '请选择商品类别', trigger: 'change' }]
+    categoryId: [{ required: true, message: '请选择商品类别', trigger: 'change' }],
+    purchaseUrl: [{
+      validator: (_rule, value, callback) => {
+        const err = validateHttpUrl(value)
+        err ? callback(new Error(err)) : callback()
+      },
+      trigger: 'blur'
+    }]
   }
 
   const categoryName = computed(() => {
@@ -272,6 +294,7 @@
       relationDraft.value = (detail.relations || []).map((r) => ({
         targetType: r.targetType, targetId: r.targetId
       }))
+      markClean()
     } catch (e) { /* 拦截器已提示 */ }
   }
 
@@ -281,6 +304,11 @@
     } else {
       ElMessage.error((resp && resp.msg) || '上传失败')
     }
+  }
+
+  /** 移除主图（上传后可清空，不必换图覆盖） */
+  function removeMainImage() {
+    form.mainImageUrl = ''
   }
 
   function onGalleryUpload(resp) {
@@ -295,15 +323,25 @@
     form.images.splice(index, 1)
   }
 
+  /** 图片组排序：画廊顺序即小程序展示顺序，上移/下移替代拖拽 */
+  function moveImage(index, dir) {
+    const target = index + dir
+    if (target < 0 || target >= form.images.length) return
+    const arr = form.images
+    ;[arr[index], arr[target]] = [arr[target], arr[index]]
+  }
+
   async function save() {
-    await formRef.value.validate()
+    if (!(await safeValidate(formRef.value))) return
     saving.value = true
     try {
       if (productId) {
         await productApi.update(productId, { ...form })
+        markClean()
         ElMessage.success('商品已保存')
       } else {
         const id = await productApi.create({ ...form })
+        markClean()
         ElMessage.success('商品已创建，可维护关联并发布')
         router.replace('/products/' + id + '/edit')
       }
@@ -349,11 +387,31 @@
       ElMessage.warning('修改内容说明必填（7.14）')
       return
     }
+    // 有未保存修改时先确认：发布的是服务端当前内容，不是编辑区内容
+    if (isDirty.value) {
+      try {
+        await ElMessageBox.confirm(
+          '存在未保存的修改，发布将使用最近一次保存的内容。先保存再发布？',
+          '未保存提醒',
+          { type: 'warning', confirmButtonText: '保存并发布', cancelButtonText: '按当前内容发布' }
+        )
+        saving.value = true
+        try {
+          await productApi.update(productId, { ...form })
+          markClean()
+        } finally {
+          saving.value = false
+        }
+      } catch (e) {
+        // 「按当前内容发布」或关闭弹窗：不保存，直接走发布
+      }
+    }
     publishing.value = true
     try {
       await productApi.publish(productId, publishSummary.value.trim())
       ElMessage.success('发布成功')
       publishDialog.value = false
+      load() // 发布后同步详情状态与发布记录
     } catch (e) { /* 校验失败已由拦截器提示 */ } finally {
       publishing.value = false
     }
@@ -383,6 +441,14 @@
     text-align: center; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff;
     font-size: 14px; cursor: pointer;
   }
+  .gallery-ops {
+    position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between;
+    background: rgba(0, 0, 0, .35); border-radius: 0 0 8px 8px; padding: 0 4px;
+  }
+  .gallery-op {
+    color: #fff; font-size: 14px; line-height: 20px; cursor: pointer; user-select: none;
+  }
+  .gallery-op.off { color: rgba(255, 255, 255, .3); cursor: default; }
   .gallery-add {
     width: 96px; height: 96px; border: 1px dashed #d6c8b4; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;

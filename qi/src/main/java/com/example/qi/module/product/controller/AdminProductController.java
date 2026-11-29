@@ -13,6 +13,7 @@ import com.example.qi.module.publish.service.PublishRecordService;
 import com.example.qi.module.relation.dto.RelationSaveRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -71,6 +72,13 @@ public class AdminProductController {
     @PostMapping("/{id}/off-shelf")
     public Result<Void> offShelf(@PathVariable Long id) {
         productService.offShelf(id);
+        return Result.ok();
+    }
+
+    /** 删除商品（逻辑删除）：错建的商品可移除，关联一并清理 */
+    @DeleteMapping("/{id}")
+    public Result<Void> remove(@PathVariable Long id) {
+        productService.delete(id);
         return Result.ok();
     }
 

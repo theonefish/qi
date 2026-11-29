@@ -8,11 +8,13 @@ import com.example.qi.common.HtmlTextUtils;
 import com.example.qi.module.auth.service.AuthService;
 import com.example.qi.module.publish.entity.PublishRecord;
 import com.example.qi.module.publish.service.PublishRecordService;
+import com.example.qi.module.relation.service.RelationService;
 import com.example.qi.module.term.entity.Term;
 import com.example.qi.module.term.mapper.TermMapper;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
@@ -30,6 +32,7 @@ public class TermService {
     private final TermMapper termMapper;
     private final PublishRecordService publishRecordService;
     private final AuthService authService;
+    private final RelationService relationService;
     private final ObjectMapper objectMapper;
 
     public record TermSave(@NotBlank(message = "术语名称不能为空") String name,
@@ -41,11 +44,17 @@ public class TermService {
     public record AppTerm(Long id, String name, String definition, String source) {
     }
 
-    public Page<Term> page(long pageNum, long pageSize, String keyword) {
+    public Page<Term> page(long pageNum, long pageSize, String keyword, Integer status) {
         return termMapper.selectPage(new Page<>(pageNum, pageSize),
                 Wrappers.<Term>lambdaQuery()
                         .like(StringUtils.hasText(keyword), Term::getName, keyword)
+                        .eq(status != null, Term::getStatus, status)
                         .orderByDesc(Term::getCreateTime));
+    }
+
+    /** 后台编辑回显：按 id 取单条（任意状态，不做已发布过滤） */
+    public Term detail(Long id) {
+        return requireTerm(id);
     }
 
     public Long save(Long id, TermSave save) {
@@ -66,8 +75,12 @@ public class TermService {
         return id;
     }
 
+    /** 删除术语：级联清理内容关联（正文中的 [[term:ID]] 标记由小程序端「暂无释义」兜底） */
+    @Transactional
     public void delete(Long id) {
         requireTerm(id);
+        relationService.deleteBySource("term", id);
+        relationService.deleteByTarget("term", id);
         termMapper.deleteById(id);
     }
 
@@ -89,11 +102,14 @@ public class TermService {
         PublishRecord record = publishRecordService.createPublishing(
                 "content", null, "term", id, modifySummary, toJson(term));
         try {
-            term.setStatus(ContentStatus.PUBLISHED.getCode());
-            termMapper.updateById(term);
+            // 内容更新放独立事务：与发布记录的创建/收尾解耦，失败不留永久「发布中」
+            publishRecordService.runInTransaction(() -> {
+                term.setStatus(ContentStatus.PUBLISHED.getCode());
+                termMapper.updateById(term);
+            });
             publishRecordService.finish(record, true, null);
             return record;
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             publishRecordService.finish(record, false, e.getMessage());
             throw e;
         }

@@ -6,7 +6,6 @@ import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.apache.ibatis.annotations.Mapper;
-import org.apache.ibatis.logging.stdout.StdOutImpl;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.annotation.MapperScan;
@@ -39,7 +38,7 @@ public class MybatisPlusDataSourceConfig {
 
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
-        configuration.setLogImpl(StdOutImpl.class);   // 开发期打印 SQL，交付前删除
+        // SQL 日志默认关闭（原为 StdOutImpl 开发期全量打印）；联调需观察 SQL 时再临时打开
         factoryBean.setConfiguration(configuration);
 
         GlobalConfig globalConfig = new GlobalConfig();

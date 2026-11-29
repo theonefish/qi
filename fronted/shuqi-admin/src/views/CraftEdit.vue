@@ -127,11 +127,13 @@
         </el-form-item>
         <el-form-item label="配图">
           <el-upload :action="uploadConfig.action" :headers="uploadConfig.headers()" :show-file-list="false"
-            accept="image/*" :on-success="onStepImageSuccess">
+            accept="image/*" :before-upload="(f) => beforeImageUpload(f)" :on-success="onStepImageSuccess">
             <el-button size="small" type="primary" plain>上传配图</el-button>
           </el-upload>
           <el-image v-if="stepForm.imageUrl" :src="fullUrl(stepForm.imageUrl)" fit="cover"
             style="width: 100px; height: 72px; margin-left: 12px; border-radius: 8px; vertical-align: middle" />
+          <el-button v-if="stepForm.imageUrl" link type="danger" style="margin-left: 8px"
+            @click="stepForm.mediaId = null; stepForm.imageUrl = ''">移除配图</el-button>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -185,6 +187,8 @@
   import { artifactApi, craftApi, relationApi, uploadConfig } from '../api'
   import { fullUrl } from '../api/http'
   import RichEditor from '../components/RichEditor.vue'
+  import { beforeImageUpload, richRequiredRule, safeValidate } from '../utils/form-shared'
+  import { useUnsavedGuard } from '../composables/use-unsaved-guard'
 
   const route = useRoute()
   const router = useRouter()
@@ -193,8 +197,8 @@
   const craftForm = reactive({ id: null, name: '', overview: '', feature: '', scope: '', source: '' })
   const craftRules = {
     name: [{ required: true, message: '名称必填', trigger: 'blur' }],
-    overview: [{ required: true, message: '概述必填（发布条件）', trigger: 'blur' }],
-    scope: [{ required: true, message: '适用范围必填（发布条件）', trigger: 'blur' }]
+    overview: [richRequiredRule('概述必填（发布条件）')],
+    scope: [richRequiredRule('适用范围必填（发布条件）')]
   }
 
   const steps = ref([])
@@ -206,8 +210,11 @@
   const stepForm = reactive({ id: null, name: '', intro: '', mediaId: null, imageUrl: '' })
   const stepRules = {
     name: [{ required: true, message: '名称必填', trigger: 'blur' }],
-    intro: [{ required: true, message: '简介必填（发布条件）', trigger: 'blur' }]
+    intro: [richRequiredRule('简介必填（发布条件）')]
   }
+
+  // 未保存守卫：工艺表单、工序列表、关联草稿任一变更即视为脏
+  const { markClean } = useUnsavedGuard([craftForm, steps, relationDraft])
 
   const artifacts = ref([])
   const relationsVisible = ref(false)
@@ -269,6 +276,7 @@
         const relations = await relationApi.listBySource({ sourceType: 'craft', sourceId: craftId })
         relationDraft.value = (relations || []).map((r) => ({ targetType: r.targetType, targetId: r.targetId }))
       } catch (e) { /* 关联读取失败不阻塞 */ }
+      markClean()
     }
     try {
       artifacts.value = (await artifactApi.page({ pageNum: 1, pageSize: 200 })).list || []
@@ -276,14 +284,16 @@
   }
 
   async function saveCraft() {
-    await craftFormRef.value.validate()
+    if (!(await safeValidate(craftFormRef.value))) return
     saving.value = true
     try {
       if (craftId) {
         await craftApi.update(craftId, { ...craftForm })
+        markClean()
         ElMessage.success('工艺已保存')
       } else {
         const id = await craftApi.create({ ...craftForm })
+        markClean()
         ElMessage.success('工艺已创建，可维护工序与关联')
         router.replace('/crafts/' + id + '/edit')
         return
@@ -316,7 +326,7 @@
   }
 
   async function saveStep() {
-    await stepFormRef.value.validate()
+    if (!(await safeValidate(stepFormRef.value))) return
     saving.value = true
     try {
       const data = { name: stepForm.name, intro: stepForm.intro, mediaId: stepForm.mediaId }

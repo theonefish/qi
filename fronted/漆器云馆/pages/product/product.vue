@@ -1,15 +1,16 @@
 <template>
 	<view class="page" v-if="product">
-		<!-- 主图 -->
+		<!-- 主图（可全屏预览） -->
 		<view class="main-img-wrap">
-			<image v-if="product.mainImageUrl" :src="full(product.mainImageUrl)" mode="aspectFill" class="main-img" />
+			<image v-if="product.mainImageUrl" :src="full(product.mainImageUrl)" mode="aspectFill" class="main-img"
+				@click="previewMain" />
 			<view v-else class="main-img-fallback"><text>文</text></view>
 		</view>
 
 		<!-- 图片组（有则横滑，无则整块隐藏） -->
 		<scroll-view scroll-x class="thumb-bar" v-if="gallery.length">
 			<view class="thumb-inner">
-				<image v-for="(img, i) in gallery" :key="i" :src="full(img)" mode="aspectFill"
+				<image v-for="(img, i) in gallery" :key="i" :src="full(img)" mode="aspectFill" lazy-load
 					class="thumb" @click="preview(i)" />
 			</view>
 		</scroll-view>
@@ -81,6 +82,7 @@
 	import { onLoad } from '@dcloudio/uni-app';
 	import { api, full } from '../../utils/api.js';
 	import { collectTermIdsFromHtml } from '../../utils/term.js';
+	import { anonymousId, report } from '../../utils/visitor.js';
 
 	const product = ref(null);
 	const relations = ref([]);
@@ -121,8 +123,12 @@
 			const detail = await api.product(id);
 			product.value = detail.product;
 			relations.value = detail.relations || [];
-			// 术语释义按需加载，不阻塞正文展示
-			if (detail.product) loadTerms([detail.product.description]);
+			// 浏览记录与行为统计口径补齐（A4）：商品同样进足迹
+			if (detail.product) {
+				api.recordHistory({ anonymousId: anonymousId(), targetType: 'product', targetId: id }).catch(() => {});
+				report('view_product', { targetType: 'product', targetId: id });
+				loadTerms([detail.product.description]);
+			}
 		} catch (e) {
 			// 接口未就绪、商品下架或不存在：统一落到空态，不显示半截页面
 			product.value = null;
@@ -135,6 +141,14 @@
 		// current 需要传图片地址而不是下标，否则预览会回落到第一张
 		const urls = gallery.value.map((u) => full(u));
 		uni.previewImage({ urls, current: urls[index] });
+	}
+
+	/** 主图全屏预览：主图 + 图片组合并成一组，从主图开始 */
+	function previewMain() {
+		const url = product.value && product.value.mainImageUrl;
+		if (!url) return;
+		const urls = [full(url)].concat(gallery.value.map((u) => full(u)));
+		uni.previewImage({ urls, current: urls[0] });
 	}
 
 	function openRelation(r) {

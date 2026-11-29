@@ -36,4 +36,10 @@ public class AdminStatsController {
     public Result<List<StatsService.RelationStat>> relations() {
         return Result.ok(statsService.relationStats());
     }
+
+    /** 分支决策统计：每个分支节点的各选项被选次数（后续功能规划第 5 项） */
+    @GetMapping("/branches")
+    public Result<List<StatsService.BranchChoiceStat>> branches() {
+        return Result.ok(statsService.branchStats());
+    }
 }

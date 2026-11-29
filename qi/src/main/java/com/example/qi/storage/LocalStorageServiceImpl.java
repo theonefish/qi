@@ -10,7 +10,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -29,6 +28,14 @@ public class LocalStorageServiceImpl implements FileStorageService {
             "jpg", "jpeg", "png", "gif", "webp", "bmp",
             "mp3", "mp4", "wav", "m4a", "pdf");
 
+    private static final Set<String> VIDEO_EXT = Set.of("mp4");
+
+    /** 非视频单文件上限（与 spring.multipart.max-file-size 一致） */
+    private static final long MAX_PLAIN_BYTES = 20L * 1024 * 1024;
+
+    /** 视频上限（20MB 对演示 mp4 偏小，单独放宽） */
+    private static final long MAX_VIDEO_BYTES = 100L * 1024 * 1024;
+
     private static final String URL_PREFIX = "/files/";
 
     @Value("${file.storage-dir}")
@@ -46,19 +53,54 @@ public class LocalStorageServiceImpl implements FileStorageService {
         if (!ALLOWED_EXT.contains(ext)) {
             throw new BusinessException("不支持的文件类型：" + ext);
         }
+        long maxBytes = VIDEO_EXT.contains(ext) ? MAX_VIDEO_BYTES : MAX_PLAIN_BYTES;
+        if (file.getSize() > maxBytes) {
+            throw new BusinessException("文件超出大小上限（该类型最多 "
+                    + (maxBytes / 1024 / 1024) + "MB）");
+        }
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException e) {
+            throw new BusinessException("文件读取失败，请重试");
+        }
+        verifyMagicBytes(ext, bytes);
         String relative = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy/MM"))
                 + "/" + UUID.randomUUID().toString().replace("-", "") + "." + ext;
         try {
             Path target = Paths.get(storageDir, relative);
             Files.createDirectories(target.getParent());
-            try (var in = file.getInputStream()) {
-                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
-            }
+            Files.write(target, bytes);
         } catch (IOException e) {
             log.error("文件保存失败：{}", original, e);
             throw new BusinessException("文件保存失败，请稍后重试");
         }
         return URL_PREFIX + relative;
+    }
+
+    /**
+     * 魔数嗅探：仅凭文件名扩展名可被改扩展名绕过，这里按声明类型校验文件头。
+     * 校验不通过即拒绝，宁可误拒也不落任意内容。
+     */
+    private void verifyMagicBytes(String ext, byte[] b) {
+        boolean ok = switch (ext) {
+            case "jpg", "jpeg" -> b.length >= 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF;
+            case "png" -> b.length >= 4 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
+            case "gif" -> b.length >= 4 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F' && b[3] == '8';
+            case "bmp" -> b.length >= 2 && b[0] == 'B' && b[1] == 'M';
+            case "webp" -> b.length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                    && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
+            case "wav" -> b.length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                    && b[8] == 'W' && b[9] == 'A' && b[10] == 'V' && b[11] == 'E';
+            case "pdf" -> b.length >= 4 && b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F';
+            case "mp3" -> b.length >= 3 && ((b[0] == 'I' && b[1] == 'D' && b[2] == '3')
+                    || ((b[0] & 0xFF) == 0xFF && (b[1] & 0xE0) == 0xE0));
+            case "mp4", "m4a" -> b.length >= 8 && b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p';
+            default -> false;
+        };
+        if (!ok) {
+            throw new BusinessException("文件内容与声明类型不符，已拒绝");
+        }
     }
 
     @Override
