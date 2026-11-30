@@ -4,6 +4,7 @@
 		<view class="stage">
 			<view class="stage-top">
 				<view class="stage-heading">
+					<text class="stage-eyebrow" v-if="banner.eyebrow">{{ banner.eyebrow }}</text>
 					<text class="stage-title">{{ banner.title || '鉴赏 · 必看' }}</text>
 					<text class="stage-sub" v-if="banner.sub">{{ banner.sub }}</text>
 				</view>
@@ -33,6 +34,11 @@
 				<text class="hint-arrow">︿</text>
 				<text class="hint-text">下滑，走进藏品的故事</text>
 			</view>
+		</view>
+
+		<!-- 首次加载列表期间给个占位，避免深色舞台下没有任何反馈 -->
+		<view class="list-status" v-if="loading && list.length === 0">
+			<text>展厅准备中…</text>
 		</view>
 
 		<empty-state v-if="!loading && loadError && list.length === 0" text="藏品加载失败，请检查网络后重试"
@@ -146,8 +152,11 @@
 	async function loadTerms(html) {
 		const ids = collectTermIdsFromHtml([html]);
 		if (!ids.length) return;
+		// 记下发请求时的藏品 id，慢响应回来时若已切换藏品就丢弃，避免释义贴错对象
+		const requestId = currentArtifact.value && currentArtifact.value.id;
 		try {
 			const terms = (await api.terms(ids)) || [];
+			if (!currentArtifact.value || currentArtifact.value.id !== requestId) return;
 			const map = {};
 			terms.forEach((t) => { map[t.id] = t; });
 			termMap.value = map;
@@ -164,6 +173,8 @@
 	 * 左右快速切换时只保留最后一次请求的结果，避免旧响应覆盖新藏品。
 	 */
 	let loadingId = null;
+	// 详情已成功加载的藏品 id：箭头与 swiper change 可能都触发切换，用它判断是否重复请求
+	let loadedDetailId = null;
 	async function loadDetail(id) {
 		if (!id || loadingId === id) return;
 		loadingId = id;
@@ -171,12 +182,27 @@
 			const d = await api.artifact(id);
 			if (!currentArtifact.value || currentArtifact.value.id !== id) return;
 			detail.value = d.artifact;
+			loadedDetailId = id;
 			loadTerms(d.artifact && d.artifact.story);
 		} catch (e) {
-			if (currentArtifact.value && currentArtifact.value.id === id) detail.value = null;
+			if (currentArtifact.value && currentArtifact.value.id === id) {
+				detail.value = null;
+				loadedDetailId = null;
+			}
 		} finally {
 			if (loadingId === id) loadingId = null;
 		}
+	}
+
+	/** 展示当前藏品详情：切到别的藏品先清空旧故事，同一件已加载过则不重复请求 */
+	function showCurrentDetail() {
+		const id = currentArtifact.value && currentArtifact.value.id;
+		// detail 已被清空（比如快速切走又切回）时即便 id 相同也要重新拉，避免故事空白
+		const sameArtifact = id && loadedDetailId === id && !!detail.value;
+		// 新藏品名配旧藏品故事会误导用户，切换瞬间先清空，等新详情返回再渲染
+		if (!sameArtifact) detail.value = null;
+		if (!id || sameArtifact) return;
+		loadDetail(id);
 	}
 
 	async function loadList() {
@@ -186,21 +212,23 @@
 		api.pageConfig('exhibition')
 			.then((conf) => { pageConf.value = conf; })
 			.catch(() => {});
+		// 分类单独请求并静默降级：拿不到分类时 catName() 返回空字符串，不能拖垮整个展厅
+		api.artifactCategories()
+			.then((cats) => {
+				const map = {};
+				(cats || []).forEach((c) => { map[c.id] = c.name; });
+				catMap.value = map;
+			})
+			.catch(() => {});
 		try {
-			const [page, cats] = await Promise.all([
-				api.artifacts({ pageNum: 1, pageSize }),
-				api.artifactCategories()
-			]);
+			const page = await api.artifacts({ pageNum: 1, pageSize });
 			list.value = (page && page.list) || [];
 			const total = (page && page.total) || 0;
 			pageNum.value = 1;
 			finished.value = list.value.length >= total;
-			const map = {};
-			(cats || []).forEach((c) => { map[c.id] = c.name; });
-			catMap.value = map;
 			if (list.value.length) loadDetail(list.value[0].id);
 		} catch (e) {
-			// 失败不再伪装成「暂无藏品」，保留重试入口
+			// 仅列表失败才显示错误态，保留重试入口
 			loadError.value = true;
 		} finally {
 			loading.value = false;
@@ -218,44 +246,57 @@
 			list.value = list.value.concat(batch);
 			pageNum.value += 1;
 			finished.value = list.value.length >= total || batch.length < pageSize;
-		} catch (e) { /* 加载更多失败静默，用户可再次触底重试 */ } finally {
+		} catch (e) { /* 加载更多失败：接口层已提示网络异常，已加载内容保留，用户可再次触底重试 */ } finally {
 			loadingMore.value = false;
 		}
 	}
 
-	/** 切回 tab 的静默刷新：藏品上下架、新内容可见；失败保留旧列表，不打断当前浏览位置 */
+	/** 切回 tab 的静默刷新：按已加载页数逐页重拉，藏品上下架、新内容可见；失败保留旧列表，不打断当前浏览位置 */
 	async function refreshSilently() {
 		try {
-			const [page, cats] = await Promise.all([
-				api.artifacts({ pageNum: 1, pageSize }),
-				api.artifactCategories()
-			]);
-			const next = (page && page.list) || [];
+			// 已经加载了多少页就重拉多少页，避免只取第 1 页把触底加载的内容全丢掉
+			const loadedPages = Math.max(1, Math.ceil(list.value.length / pageSize));
+			// 记住正在看的藏品，刷新后尽量停留在同一件上
+			const keepId = currentArtifact.value && currentArtifact.value.id;
+			const pages = [];
+			for (let i = 1; i <= loadedPages; i++) {
+				const page = await api.artifacts({ pageNum: i, pageSize });
+				pages.push(page);
+				// 不满一页说明后面没有更多了，提前结束，减少无意义请求
+				if (!page || !page.list || page.list.length < pageSize) break;
+			}
+			// 分类失败不影响列表刷新，最多分类名暂时为空
+			const cats = await api.artifactCategories().catch(() => null);
+			const next = pages.reduce((acc, page) => acc.concat((page && page.list) || []), []);
+			const total = (pages[0] && pages[0].total) || 0;
 			list.value = next;
-			const total = (page && page.total) || 0;
-			pageNum.value = 1;
+			pageNum.value = pages.length || 1;
 			finished.value = next.length >= total;
-			const map = {};
-			(cats || []).forEach((c) => { map[c.id] = c.name; });
-			catMap.value = map;
-			if (current.value >= next.length) current.value = next.length ? next.length - 1 : 0;
-			detail.value = null;
-			loadDetail(currentArtifact.value && currentArtifact.value.id);
+			if (cats) {
+				const map = {};
+				cats.forEach((c) => { map[c.id] = c.name; });
+				catMap.value = map;
+			}
+			// 原藏品还在就停在它身上；已下架则回到第 0 件
+			const keepIndex = keepId ? next.findIndex((a) => a.id === keepId) : -1;
+			current.value = keepIndex >= 0 ? keepIndex : 0;
+			showCurrentDetail();
 		} catch (e) { /* 静默刷新失败保留旧列表 */ }
 	}
 
 	function onChange(e) {
 		current.value = e.detail.current;
-		// 不再先置空 detail：旧故事保留到新详情到达，避免故事区白屏闪烁
-		loadDetail(currentArtifact.value && currentArtifact.value.id);
+		// 统一切换入口：换藏品先清空旧故事，再按需加载新详情
+		showCurrentDetail();
 	}
 
-	/** 左右箭头切换：首尾循环 */
+	/** 左右箭头切换：首尾循环。只改 current，详情交给 onChange；部分平台不触发 change 时这里兜底 */
 	function step(dir) {
 		if (!list.value.length) return;
 		const total = list.value.length;
 		current.value = (current.value + dir + total) % total;
-		loadDetail(currentArtifact.value && currentArtifact.value.id);
+		// 与 onChange 共用同一套去重判断，同一件藏品不会请求两次
+		showCurrentDetail();
 	}
 
 	/** 下滑提示：定位到故事区顶部 */
@@ -318,6 +359,8 @@
 	.stage-top { display: flex; justify-content: space-between; align-items: baseline; padding: 0 8rpx; }
 	.stage-heading { display: flex; flex-direction: column; gap: 4rpx; }
 	.stage-title { font-size: 40rpx; font-weight: 500; letter-spacing: 6rpx; color: #e8c99a; }
+	/* 舞台英文眉题：沿用 kicker 小字尺寸，颜色与副标题一致，深色底上更协调 */
+	.stage-eyebrow { font-size: $fs-kicker; letter-spacing: 4rpx; color: rgba(232, 201, 154, .55); }
 	.stage-sub { font-size: $fs-caption; color: rgba(232, 201, 154, .55); }
 	.stage-count { font-size: $fs-caption; letter-spacing: 2rpx; color: rgba(232, 201, 154, .55); }
 

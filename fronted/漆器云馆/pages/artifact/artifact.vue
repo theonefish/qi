@@ -49,7 +49,7 @@
 			</view>
 		</view>
 
-		<!-- 回到主线（FR-04：定位关联章节并高亮） -->
+		<!-- 回到主线（FR-04：回到关联章节） -->
 		<view class="back-main" v-if="chapterRelation" @click="backToMain">
 			<text>回到主线 · {{ chapterRelation.name }}</text>
 		</view>
@@ -121,7 +121,10 @@
 			chapterRelation.value = relations.value.find((r) => r.targetType === 'chapter') || null;
 			// 浏览记录（FR-12 P1）：进入详情即记录，重复浏览只刷新时间
 			api.recordHistory({ anonymousId: anonymousId(), targetType: 'artifact', targetId: id }).catch(() => {});
-			favorited.value = await api.isFavorite(anonymousId(), 'artifact', id);
+			// 收藏态独立拉取：失败只影响收藏按钮，不能连带详情与术语（原先 await 在 try 内会整块跳过）
+			api.isFavorite(anonymousId(), 'artifact', id)
+				.then((v) => { favorited.value = !!v; })
+				.catch(() => {});
 			// 术语释义按需加载，不阻塞正文展示
 			loadTerms([detail.artifact.craftDesc, detail.artifact.story, detail.artifact.motifMeaning]);
 		} catch (e) {
@@ -171,17 +174,25 @@
 	/** 回到主线（FR-04）：直接进入关联章节（云展馆已改为藏品鉴赏，不再承载章节列表） */
 	function backToMain() {
 		if (!chapterRelation.value) return;
-		report('back_main', { chapterId: chapterRelation.value.targetId });
-		uni.navigateTo({ url: '/pages/chapter/chapter?id=' + chapterRelation.value.targetId });
+		const chapterId = chapterRelation.value.targetId;
+		uni.navigateTo({
+			url: '/pages/chapter/chapter?id=' + chapterId,
+			// 跳转成功后再上报，避免微信页面栈满（10 层）跳转失败时产生虚假行为数据
+			success: () => { report('back_main', { chapterId }); },
+			// 往返多次会把页面栈压满导致静默失败：退回上一页兜底，至少让用户有响应
+			fail: () => { uni.navigateBack({ fail: () => {} }); }
+		});
 	}
 
 	onLoad((options) => {
-		if (options.id) {
-			currentId = Number(options.id);
-			load(currentId);
-		} else {
-			loaded.value = true; // 无 id 直接按「不存在」兜底，不再整页空白
+		const id = Number(options.id);
+		// 非法 id（旧链接、参数被截断）不发请求，直接按「不存在」兜底
+		if (!Number.isFinite(id) || id <= 0) {
+			loaded.value = true;
+			return;
 		}
+		currentId = id;
+		load(currentId);
 	});
 </script>
 

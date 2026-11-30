@@ -1,5 +1,5 @@
 <script>
-	import { initVisitor, flushBehaviors } from './utils/visitor.js';
+	import { initVisitor, flushBehaviors, persistPending, behaviorQueue } from './utils/visitor.js';
 
 	export default {
 		onLaunch: function() {
@@ -9,7 +9,8 @@
 		},
 		onShow: function() {},
 		onHide: function() {
-			// 用户可能看完章节直接退出：落盘未发出的行为事件，下次启动补报
+			// 用户可能看完章节直接退出：先把待发事件落盘，再尝试发送；成功后会自动从落盘副本移除
+			persistPending(behaviorQueue);
 			flushBehaviors();
 		},
 		// 全局异常捕获：uniStatistics 关闭且自建上报不含前端异常，先落日志便于排查

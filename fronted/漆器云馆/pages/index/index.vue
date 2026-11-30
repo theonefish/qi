@@ -172,21 +172,26 @@
 	});
 
 	async function load() {
-		try {
-			const s = await api.summary(anonymousId());
-			lastRead.value = s.lastRead;
-			completedMain.value = s.completedMain;
-			totalMain.value = s.totalMain;
-			progressPercent.value = s.progressPercent;
-		} catch (e) { /* 进度数据加载失败不阻塞展示 */ }
-		try {
-			// 页面配置：后台已发布则覆盖品牌语与轮播；未发布/失败静默走静态默认
-			pageConf.value = await api.pageConfig('index');
-		} catch (e) { /* 配置读取失败不阻塞展示 */ }
-		try {
-			// 轮播用章节封面：失败时只保留品牌主视觉，不影响首页其他入口
-			chapters.value = (await api.chapters()) || [];
-		} catch (e) { /* 章节列表加载失败仅影响轮播 */ }
+		// 三个请求互不依赖：并行发起，弱网下只等最长的一个超时，而不是串行累加三个
+		// 各自 catch 兜底，任一失败都不影响其它区块；summary/chapters 传 silent，
+		// 页面本身有默认展示（0 进度 / 品牌主视觉），失败不必弹 toast 打扰用户
+		const [summaryData, confData, chapterList] = await Promise.all([
+			api.summary(anonymousId(), { silent: true }).catch(() => null),
+			api.pageConfig('index').catch(() => undefined),
+			api.chapters({ silent: true }).catch(() => null)
+		]);
+		// 进度数据：失败时保持当前值（首次即默认 0），不阻塞展示
+		if (summaryData) {
+			lastRead.value = summaryData.lastRead;
+			completedMain.value = summaryData.completedMain;
+			totalMain.value = summaryData.totalMain;
+			progressPercent.value = summaryData.progressPercent;
+		}
+		// 页面配置：后台已发布则覆盖品牌语与轮播；未发布/失败静默走静态默认
+		// undefined 代表请求失败（保留原有配置），null 代表后台从未发布（回落静态默认）
+		if (confData !== undefined) pageConf.value = confData;
+		// 轮播用章节封面：失败时只保留品牌主视觉，不影响首页其他入口
+		chapters.value = chapterList || [];
 	}
 
 	function onSlideChange(e) {
@@ -208,29 +213,30 @@
 
 	/** 主行动：有续读记录回到上次位置（校验章节仍已发布），否则直接进入第一章（云展馆已改为藏品鉴赏） */
 	async function startVisit() {
-		if (lastRead.value) {
-			try {
-				const list = (await api.chapters()) || [];
+		try {
+			// 章节列表只请求一次：续读校验与「进入第一章」复用同一份结果，避免同一接口连发两次
+			const list = (await api.chapters()) || [];
+			if (lastRead.value) {
 				if (list.some((c) => c.id === lastRead.value.chapterId)) {
 					goChapter(lastRead.value.chapterId, lastRead.value.nodeId);
 					return;
 				}
 				// 续读章节已下架或失效：清掉记录，落到「进入第一章」
 				lastRead.value = null;
-			} catch (e) {
-				// 章节列表拉取失败（弱网）：不校验直接跳，由章节页失败态兜底
-				goChapter(lastRead.value.chapterId, lastRead.value.nodeId);
-				return;
 			}
-		}
-		try {
-			const first = ((await api.chapters()) || [])[0];
+			const first = list[0];
 			if (first) {
 				goChapter(first.id, null);
 			} else {
 				uni.showToast({ title: '暂无已发布章节', icon: 'none' });
 			}
-		} catch (e) { /* request 已提示 */ }
+		} catch (e) {
+			// 章节列表拉取失败（弱网）：有续读记录则不校验直接跳，由章节页失败态兜底；
+			// 无续读记录时 request 已弹过错误提示，此处不再重复打扰
+			if (lastRead.value) {
+				goChapter(lastRead.value.chapterId, lastRead.value.nodeId);
+			}
+		}
 	}
 
 	function go(url, isTab) {

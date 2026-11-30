@@ -21,12 +21,20 @@ function findValidMarkers(text) {
 	return marks;
 }
 
-/** 收集节点中的术语 ID（兼容富文本 HTML 与历史纯文本） */
+/** 收集节点中的术语 ID（兼容富文本 HTML、历史纯文本与时间轴事件描述） */
 export function collectTermIds(nodes) {
 	const ids = new Set();
 	(nodes || []).forEach((n) => {
-		if (n.nodeType !== 'TEXT' || !n.contentHtml) return;
-		findValidMarkers(n.contentHtml).forEach((mark) => ids.add(mark.id));
+		if (n.nodeType === 'TEXT' && n.contentHtml) {
+			findValidMarkers(n.contentHtml).forEach((mark) => ids.add(mark.id));
+		}
+		// 时间轴的事件描述同样交给 rich-terms 渲染，其中的术语标记不能漏收集
+		if (n.nodeType === 'TIMELINE' && Array.isArray(n.events)) {
+			n.events.forEach((ev) => {
+				const description = (ev && ev.description) || '';
+				findValidMarkers(description).forEach((mark) => ids.add(mark.id));
+			});
+		}
 	});
 	return Array.from(ids);
 }

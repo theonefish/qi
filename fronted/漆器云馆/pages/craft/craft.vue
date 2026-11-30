@@ -125,12 +125,14 @@
 	}
 
 	onLoad((options) => {
-		if (options.id) {
-			currentId = Number(options.id);
-			load(currentId);
-		} else {
-			loaded.value = true; // 无 id 直接按「不存在」兜底，不再整页空白
+		const id = Number(options.id);
+		// 非法 id（旧链接、参数被截断）不发请求，直接按「不存在」兜底
+		if (!Number.isFinite(id) || id <= 0) {
+			loaded.value = true;
+			return;
 		}
+		currentId = id;
+		load(currentId);
 	});
 </script>
 

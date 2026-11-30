@@ -2,6 +2,9 @@ package com.example.qi.module.page.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.example.qi.common.BusinessException;
+import com.example.qi.common.ContentStatus;
+import com.example.qi.module.chapter.entity.Chapter;
+import com.example.qi.module.chapter.mapper.ChapterMapper;
 import com.example.qi.module.page.entity.PageConfig;
 import com.example.qi.module.page.mapper.PageConfigMapper;
 import com.example.qi.module.publish.entity.PublishRecord;
@@ -13,8 +16,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 小程序页面配置服务（ADM-12/13/14）。
@@ -27,6 +32,7 @@ import java.util.Map;
 public class PageConfigService {
 
     private final PageConfigMapper pageConfigMapper;
+    private final ChapterMapper chapterMapper;
     private final PublishRecordService publishRecordService;
     private final ObjectMapper objectMapper;
 
@@ -232,6 +238,8 @@ public class PageConfigService {
                         throw new BusinessException("轮播最多 " + MAX_SLIDES + " 张");
                     }
                     int i = 0;
+                    // 轮播可绑定章节：先收集，再一次性批量校验存在性与发布状态
+                    Map<Integer, Long> boundChapterIds = new LinkedHashMap<>();
                     for (Object item : slides) {
                         i++;
                         if (!(item instanceof Map<?, ?> rawSlide)) {
@@ -246,7 +254,12 @@ public class PageConfigService {
                         }
                         checkTexts(slide, "slides[" + i + "]", 60, 30, 100);
                         checkCover(slide.get("cover"), i);
+                        Long chapterId = chapterIdOf(slide, i);
+                        if (chapterId != null) {
+                            boundChapterIds.put(i, chapterId);
+                        }
                     }
+                    checkBoundChapters(boundChapterIds);
                 }
             }
             case "exhibition" -> {
@@ -268,6 +281,44 @@ public class PageConfigService {
         }
         if (!s.isBlank() && !s.startsWith("/files/") && !s.startsWith("http")) {
             throw new BusinessException("轮播第 " + index + " 项 cover 需为 /files/ 或 http(s) 地址");
+        }
+    }
+
+    /** 读取轮播绑定的章节 ID：未配置或空白视为不绑定，数字字符串也接受 */
+    private Long chapterIdOf(Map<String, Object> slide, int index) {
+        Object value = slide.get("chapterId");
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value instanceof String text) {
+            if (!StringUtils.hasText(text)) {
+                return null;
+            }
+            try {
+                return Long.valueOf(text.trim());
+            } catch (NumberFormatException e) {
+                throw new BusinessException("轮播第 " + index + " 项 chapterId 格式不正确");
+            }
+        }
+        throw new BusinessException("轮播第 " + index + " 项 chapterId 格式不正确");
+    }
+
+    /** 轮播绑定章节校验：一次批量查回，避免逐张轮播查库；不存在或未发布的章节不允许绑定 */
+    private void checkBoundChapters(Map<Integer, Long> boundChapterIds) {
+        if (boundChapterIds.isEmpty()) {
+            return;
+        }
+        Map<Long, Chapter> chapters = chapterMapper.selectBatchIds(boundChapterIds.values()).stream()
+                .collect(Collectors.toMap(Chapter::getId, chapter -> chapter));
+        for (Map.Entry<Integer, Long> entry : boundChapterIds.entrySet()) {
+            Chapter chapter = chapters.get(entry.getValue());
+            if (chapter == null || chapter.getStatus() == null
+                    || chapter.getStatus() != ContentStatus.PUBLISHED.getCode()) {
+                throw new BusinessException("轮播绑定的章节不存在或未发布");
+            }
         }
     }
 

@@ -12,6 +12,8 @@
 					<view class="stats-fill" :style="{ width: progressPercent + '%' }"></view>
 				</view>
 				<text class="stats-text">{{ statsText }}</text>
+				<!-- 概要接口失败时提供重试入口，复用下方链接胶囊样式 -->
+				<text v-if="summaryError" class="stats-retry" hover-class="press" :hover-stay-time="80" @click="load">重新加载</text>
 			</view>
 		</view>
 
@@ -46,7 +48,7 @@
 	import { ref, computed } from 'vue';
 	import { onShow } from '@dcloudio/uni-app';
 	import { api } from '../../utils/api.js';
-	import { anonymousId } from '../../utils/visitor.js';
+	import { anonymousId, resetLocalState } from '../../utils/visitor.js';
 
 	const completedMain = ref(0);
 	const totalMain = ref(0);
@@ -92,6 +94,7 @@
 				if (!res.confirm) return;
 				try {
 					uni.clearStorageSync();
+					resetLocalState(); // 一并清空内存队列与旧 visitId，避免旧会话事件继续上报
 					anonymousId(); // 立即生成新的匿名标识
 					uni.showToast({ title: '已清除本机数据', icon: 'none' });
 					load();
@@ -131,7 +134,7 @@
 	}
 
 	/* ---------- 参观概览 ---------- */
-	.stats { position: relative; z-index: 1; width: 460rpx; margin-top: $sp-4; }
+	.stats { position: relative; z-index: 1; width: 460rpx; margin-top: $sp-4; text-align: center; }
 	.stats-bar {
 		height: 8rpx; background: rgba(156, 73, 57, .12);
 		border-radius: $r-pill; overflow: hidden;
@@ -169,7 +172,7 @@
 	}
 	.about-title { display: block; font-size: $fs-item; font-weight: 600; margin-bottom: $sp-1; color: $ink; }
 	.about-text { font-size: $fs-meta; color: $text-2; line-height: 1.9; }
-	.clear-data {
+	.clear-data, .stats-retry {
 		display: inline-block; margin-top: $sp-4; font-size: $fs-meta; color: $red;
 		border: 1rpx solid rgba(156, 73, 57, .4); border-radius: $r-pill; padding: $sp-1 $sp-5;
 	}

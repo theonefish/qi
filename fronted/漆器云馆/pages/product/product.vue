@@ -50,7 +50,7 @@
 
 		<!-- 购买引导（FR-13：有外链走复制链接，无外链展示联系方式，两者都无则说明购买方式待补充） -->
 		<view class="buy-section">
-			<template v-if="product.purchaseUrl">
+			<template v-if="product.purchaseUrl && product.purchaseUrl.trim()">
 				<view class="buy-btn" @click="copyPurchaseLink">
 					<text>前往购买</text>
 				</view>
@@ -74,6 +74,8 @@
 		<term-sheet :term="termPopup" @close="termPopup = null" />
 	</view>
 
+	<!-- 加载失败 / 不存在兜底（口径对齐工艺详情页）：失败可重试 -->
+	<empty-state v-else-if="loadError" text="商品加载失败，请检查网络后重试" action-text="重新加载" @action="retry" />
 	<empty-state v-else-if="loaded" text="商品不存在或已下架" />
 </template>
 
@@ -86,9 +88,13 @@
 
 	const product = ref(null);
 	const relations = ref([]);
+	/** 详情加载状态：loadError 提供重试，loaded 且无数据说明商品不存在/已下架 */
 	const loaded = ref(false);
+	const loadError = ref(false);
 	const termMap = ref({});
 	const termPopup = ref(null);
+	/** 最近一次请求的商品 id：失败重试时复用，避免重新解析页面参数 */
+	let currentId = null;
 
 	/** 批量取术语释义：正文里没有 [[term:ID]] 标记时不发请求 */
 	async function loadTerms(fields) {
@@ -119,6 +125,7 @@
 	}
 
 	async function load(id) {
+		loadError.value = false;
 		try {
 			const detail = await api.product(id);
 			product.value = detail.product;
@@ -130,11 +137,17 @@
 				loadTerms([detail.product.description]);
 			}
 		} catch (e) {
-			// 接口未就绪、商品下架或不存在：统一落到空态，不显示半截页面
+			// 区分「加载失败」与「商品不存在」：失败给重试入口，不再误导成已下架
 			product.value = null;
+			loadError.value = true;
 		} finally {
 			loaded.value = true;
 		}
+	}
+
+	/** 失败重试：按上次请求的 id 重新拉取 */
+	function retry() {
+		if (currentId) load(currentId);
 	}
 
 	function preview(index) {
@@ -166,7 +179,8 @@
 	 * 因此按 PRD 要求给出「复制链接 + 在浏览器打开」的可理解替代方案。
 	 */
 	function copyPurchaseLink() {
-		const url = product.value && product.value.purchaseUrl;
+		// 后端未做 trim，纯空格也会被当成有链接，这里统一去掉首尾空白再复制
+		const url = product.value && product.value.purchaseUrl && product.value.purchaseUrl.trim();
 		if (!url) return;
 		uni.setClipboardData({
 			data: url,
@@ -196,7 +210,8 @@
 	onLoad((options) => {
 		const id = Number(options.id);
 		if (Number.isFinite(id) && id > 0) {
-			load(id);
+			currentId = id;
+			load(currentId);
 		} else {
 			loaded.value = true;
 		}

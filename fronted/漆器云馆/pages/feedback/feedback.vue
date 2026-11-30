@@ -10,6 +10,9 @@
 					placeholder-class="ta-ph"></textarea>
 				<text class="ta-count">{{ content.length }}/1000</text>
 			</view>
+			<!-- 联系方式选填：便于管理员回复（后端 contact 字段 ≤100 字） -->
+			<input class="contact-input" v-model="contact" maxlength="100" placeholder="选填，便于回复你"
+				placeholder-class="ta-ph" />
 			<button class="submit-btn" :disabled="submitting || content.trim().length < 10" @click="submit">
 				{{ submitting ? '提交中…' : '提交反馈' }}
 			</button>
@@ -34,7 +37,8 @@
 			</view>
 		</view>
 
-		<empty-state v-if="!loading && !list.length" text="还没有反馈记录，上面的表单提交后这里会显示" />
+		<empty-state v-if="!loading && loadError" text="反馈记录加载失败" action-text="重新加载" @action="load" />
+		<empty-state v-else-if="!loading && !list.length" text="还没有反馈记录，上面的表单提交后这里会显示" />
 	</view>
 </template>
 
@@ -45,9 +49,13 @@
 	import { anonymousId } from '../../utils/visitor.js';
 
 	const content = ref('');
+	/** 选填联系方式：可为空，后端透传后随反馈记录展示 */
+	const contact = ref('');
 	const submitting = ref(false);
 	const list = ref([]);
 	const loading = ref(false);
+	/** 接口失败标记：与「成功但为空」区分，失败时给重新加载入口 */
+	const loadError = ref(false);
 
 	function shortTime(t) {
 		return t ? String(t).replace('T', ' ').slice(5, 16) : '';
@@ -55,9 +63,14 @@
 
 	async function load() {
 		loading.value = true;
+		loadError.value = false;
 		try {
 			list.value = (await api.myFeedbacks(anonymousId())) || [];
-		} catch (e) { /* request 已提示 */ } finally {
+		} catch (e) {
+			// 失败时列表保持为空，由 loadError 决定展示错误态而非空态
+			list.value = [];
+			loadError.value = true;
+		} finally {
 			loading.value = false;
 		}
 	}
@@ -70,9 +83,10 @@
 		}
 		submitting.value = true;
 		try {
-			await api.submitFeedback({ anonymousId: anonymousId(), content: text });
+			await api.submitFeedback({ anonymousId: anonymousId(), content: text, contact: contact.value.trim() });
 			uni.showToast({ title: '已提交，感谢反馈', icon: 'none' });
 			content.value = '';
+			contact.value = '';
 			load();
 		} catch (e) { /* request 已提示 */ } finally {
 			submitting.value = false;
@@ -98,6 +112,12 @@
 	}
 	.ta-ph { color: #b8a893; }
 	.ta-count { position: absolute; right: $sp-4; bottom: $sp-3; font-size: $fs-caption; color: #b8a893; }
+	/* 联系方式输入框：沿用文本框的底色与描边，仅高度收窄为单行 */
+	.contact-input {
+		margin-top: $sp-4; height: 84rpx; box-sizing: border-box; padding: 0 $sp-4;
+		background: $paper2; border: 1rpx solid #e4d8c8; border-radius: $r-input;
+		font-size: $fs-body; color: #4a3a2c;
+	}
 	.submit-btn {
 		margin-top: $sp-5; background: $red; color: #fff5e9;
 		border-radius: $r-pill; font-size: $fs-body; letter-spacing: 4rpx;

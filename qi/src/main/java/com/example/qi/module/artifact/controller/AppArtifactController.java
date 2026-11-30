@@ -35,9 +35,9 @@ public class AppArtifactController {
     private final ArtifactCategoryMapper categoryMapper;
     private final ArtifactService artifactService;
 
-    /** 藏品列表：默认全部已发布，支持分类筛选，按“最新添加”排序（FR-07） */
+    /** 藏品列表：默认全部已发布，支持分类筛选，按“最新添加”排序（FR-07）；只下发小程序展示字段 */
     @GetMapping
-    public Result<PageResult<Artifact>> list(
+    public Result<PageResult<ArtifactService.AppArtifactView>> list(
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "10") long pageSize,
             @RequestParam(required = false) Long categoryId) {
@@ -46,10 +46,11 @@ public class AppArtifactController {
                         .eq(Artifact::getStatus, ContentStatus.PUBLISHED.getCode())
                         .eq(categoryId != null, Artifact::getCategoryId, categoryId)
                         .orderByDesc(Artifact::getCreateTime));
-        return Result.ok(PageResult.of(page));
+        // 列表不联查类别名称，categoryName 留给前端用分类接口映射
+        return Result.ok(PageResult.of(page.convert(artifact -> ArtifactService.AppArtifactView.of(artifact, null))));
     }
 
-    /** 藏品详情：类别名称 + 有效关联卡，草稿和已下架内容不可见（AC-04） */
+    /** 藏品详情：类别名称 + 有效关联卡 + 裁剪后的档案视图，草稿和已下架内容不可见（AC-04） */
     @GetMapping("/{id}")
     public Result<ArtifactService.AppArtifactDetail> detail(@PathVariable Long id) {
         return Result.ok(artifactService.appDetail(id));

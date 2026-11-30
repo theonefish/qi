@@ -57,8 +57,28 @@ public class ArtifactService {
     public record RelationCard(String targetType, Long targetId, String name, String image) {
     }
 
-    public record AppArtifactDetail(Artifact artifact, String categoryName, List<RelationCard> relations) {
+    /**
+     * 小程序藏品视图：只保留档案展示字段，审核人 / 审核时间 / 状态 / 删除标记等后台管理字段不下发。
+     * 列表与详情共用；categoryName 在列表里为空（前端用分类接口映射名称）。
+     */
+    public record AppArtifactView(Long id, Long categoryId, String categoryName,
+                                  String name, String era, String material,
+                                  String craftDesc, String story, String motifMeaning,
+                                  String source, String authorizationNote, String mainImageUrl) {
+
+        public static AppArtifactView of(Artifact artifact, String categoryName) {
+            return new AppArtifactView(artifact.getId(), artifact.getCategoryId(), categoryName,
+                    artifact.getName(), artifact.getEra(), artifact.getMaterial(),
+                    artifact.getCraftDesc(), artifact.getStory(), artifact.getMotifMeaning(),
+                    artifact.getSource(), artifact.getAuthorizationNote(), artifact.getMainImageUrl());
+        }
     }
+
+    public record AppArtifactDetail(AppArtifactView artifact, String categoryName, List<RelationCard> relations) {
+    }
+
+    /** 藏品可关联的目标类型：与小程序关联卡（章节 / 工艺 / 传承人）展示范围保持一致 */
+    private static final List<String> SUPPORTED_RELATION_TYPES = List.of("chapter", "craft", "inheritor");
 
     /** 小程序藏品详情（FR-08）：类别名称 + 有效关联卡 */
     public AppArtifactDetail appDetail(Long id) {
@@ -67,6 +87,7 @@ public class ArtifactService {
             throw new BusinessException(404, "内容不存在或已下架");
         }
         ArtifactCategory category = categoryMapper.selectById(artifact.getCategoryId());
+        String categoryName = category == null ? null : category.getName();
         List<RelationCard> cards = new ArrayList<>();
         for (ContentRelation relation : relationService.listBySource("artifact", id)) {
             switch (relation.getTargetType()) {
@@ -92,7 +113,7 @@ public class ArtifactService {
                 }
             }
         }
-        return new AppArtifactDetail(artifact, category == null ? null : category.getName(), cards);
+        return new AppArtifactDetail(AppArtifactView.of(artifact, categoryName), categoryName, cards);
     }
 
     public Page<Artifact> page(ArtifactPageRequest request) {
@@ -167,11 +188,16 @@ public class ArtifactService {
         artifactMapper.updateById(artifact);
     }
 
+    /** 保存关联（ADM-09）：小程序只展示章节 / 工艺 / 传承人三类卡片，其他类型直接拒绝，避免静默丢数据 */
     public void setRelations(Long id, RelationSaveRequest request) {
         requireArtifact(id);
         List<ContentRelation> relations = new ArrayList<>();
         if (request.getTargets() != null) {
             for (RelationSaveRequest.TargetItem item : request.getTargets()) {
+                if (!SUPPORTED_RELATION_TYPES.contains(item.getTargetType())) {
+                    throw new BusinessException("藏品仅支持关联章节、工艺或传承人，不支持关联类型："
+                            + item.getTargetType());
+                }
                 ContentRelation relation = new ContentRelation();
                 relation.setTargetType(item.getTargetType());
                 relation.setTargetId(item.getTargetId());
@@ -190,7 +216,7 @@ public class ArtifactService {
             throw new BusinessException("发布条件不满足：内容尚未审核通过（D-20）");
         }
         if (relationService.countValidRelations("artifact", artifact.getId()) < 1) {
-            throw new BusinessException("发布条件不满足：至少关联一个已发布的章节或工艺（5.2 / 5.4）");
+            throw new BusinessException("发布条件不满足：至少关联一个已发布的章节、工艺或传承人（5.2 / 5.4）");
         }
     }
 

@@ -21,7 +21,10 @@
 			<text class="ch-arrow">›</text>
 		</view>
 
-		<empty-state v-if="loaded && list.length === 0" text="暂无已发布章节" />
+		<!-- 失败与「暂无章节」区分：失败给重试入口（本页未开下拉刷新） -->
+		<empty-state v-if="loaded && loadError && list.length === 0" text="参观进度加载失败，请检查网络后重试"
+			action-text="重新加载" @action="load" />
+		<empty-state v-else-if="loaded && list.length === 0" text="暂无已发布章节" />
 	</view>
 </template>
 
@@ -34,15 +37,21 @@
 
 	const list = ref([]);
 	const loaded = ref(false);
+	/** 加载失败标记：区分「暂无章节」与「请求失败」，失败时提供重试 */
+	const loadError = ref(false);
 	const completedMain = ref(0);
 	const totalMain = ref(0);
 
 	async function load() {
+		loadError.value = false;
 		try {
 			list.value = (await api.progressList(anonymousId())) || [];
 			totalMain.value = list.value.filter((c) => c.chapterType === 1).length;
 			completedMain.value = list.value.filter((c) => c.chapterType === 1 && c.completed).length;
-		} catch (e) { /* request 已提示 */ }
+		} catch (e) {
+			// 请求失败保留已有数据，标记错误以便展示重试入口
+			loadError.value = true;
+		}
 		loaded.value = true;
 	}
 

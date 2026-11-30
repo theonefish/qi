@@ -7,7 +7,7 @@
 					<text>分类</text><text class="tab-caret">▾</text>
 				</view>
 				<view class="tab" :class="{ on: activeCategory === null }" @click="switchCategory(null)">全部</view>
-				<view class="tab" v-for="c in categories" :key="c.id"
+				<view class="tab" v-for="c in tabCategories" :key="c.id"
 					:class="{ on: activeCategory === c.id }" @click="switchCategory(c.id)">{{ c.name }}</view>
 			</view>
 		</scroll-view>
@@ -19,11 +19,6 @@
 			<text class="sort-item" :class="{ on: sortKey === 'price' }" @click="setSort('price')">
 				价格 {{ sortKey === 'price' ? (priceAsc ? '↑' : '↓') : '↕' }}
 			</text>
-		</view>
-
-		<!-- 说明条（参考图的促销条位置，改为交易说明，避免误导） -->
-		<view class="notice">
-			<text>本馆仅提供展示与购买引导，下单、支付与售后由合作商家提供</text>
 		</view>
 
 		<!-- 商品双列网格 -->
@@ -46,7 +41,7 @@
 		</view>
 
 		<view class="list-end" v-if="list.length && finished"><text>已加载全部商品</text></view>
-		<empty-state v-if="!loading && loadError" text="商品加载失败，请检查网络后重试"
+		<empty-state v-if="!loading && loadError && list.length === 0" text="商品加载失败，请检查网络后重试"
 			action-text="重新加载" @action="retry" />
 		<empty-state v-else-if="!loading && list.length === 0" text="暂无已发布文创商品" />
 
@@ -81,6 +76,8 @@
 	const list = ref([]);
 	const pageNum = ref(1);
 	const pageSize = 10;
+	/** 后端单页上限 200：排序需要全量数据，按上限一次性拉取 */
+	const MAX_PAGE_SIZE = 200;
 	const finished = ref(false);
 	const loading = ref(false);
 	/** 最近一次加载是否失败：用于区分「没有商品」与「请求出问题」 */
@@ -94,33 +91,61 @@
 		return catMap.value[id] || '';
 	}
 
+	/** 横向标签只展示前 3 个分类，其余收进「分类」面板，避免标签行过长 */
+	const tabCategories = computed(() => categories.value.slice(0, 3));
+
+	/**
+	 * 从展示价格文本里取出数值：先去千分位逗号，再取第一段数字。
+	 * 这样做是因为「1280-1680」这类区间价格如果直接拼数字会变成 12801680。
+	 * @returns {number|null} 解析不到价格时返回 null
+	 */
+	function priceOf(product) {
+		const text = String(product.displayPrice || '').replace(/,/g, '');
+		const matched = text.match(/\d+(\.\d+)?/);
+		return matched ? Number(matched[0]) : null;
+	}
+
 	/**
 	 * 排序后的展示列表。
-	 * 后端列表接口未提供排序参数，这里对已加载数据做客户端排序（商品量小，足够用）。
+	 * 后端列表接口未提供排序参数，这里做客户端排序；排序模式下数据已全量拉取（见 loadAll）。
 	 */
 	const sortedList = computed(() => {
 		const arr = list.value.slice();
 		if (sortKey.value === 'new') {
 			arr.sort((a, b) => (b.id || 0) - (a.id || 0));
 		} else if (sortKey.value === 'price') {
-			const priceOf = (p) => {
-				const num = String(p.displayPrice || '').replace(/[^\d.]/g, '');
-				return num ? Number(num) : Number.POSITIVE_INFINITY;
-			};
-			arr.sort((a, b) => (priceAsc.value ? priceOf(a) - priceOf(b) : priceOf(b) - priceOf(a)));
+			arr.sort((a, b) => {
+				const priceA = priceOf(a);
+				const priceB = priceOf(b);
+				// 无价商品无论升序还是降序都沉底，避免 Infinity 在降序时被排到最前
+				if (priceA === null && priceB === null) return 0;
+				if (priceA === null) return 1;
+				if (priceB === null) return -1;
+				return priceAsc.value ? priceA - priceB : priceB - priceA;
+			});
 		}
 		return arr;
 	});
 
-	/** 类别字典：接口未开放时静默降级，只保留「全部」 */
+	/** 分类请求是否进行中：首次进入页面 onShow 可能连续触发，用它拦掉并发重复请求 */
+	let categoriesLoading = false;
+
+	/**
+	 * 刷新类别字典：后台新增或改名分类后，回到页面即可看到最新结果。
+	 * 接口异常时静默降级并保留旧分类，不打断列表浏览。
+	 */
 	async function loadCategories() {
+		if (categoriesLoading) return;
+		categoriesLoading = true;
 		try {
 			const cats = (await api.productCategories()) || [];
 			categories.value = cats;
 			const map = {};
 			cats.forEach((c) => { map[c.id] = c.name; });
 			catMap.value = map;
-		} catch (e) { /* 静默降级 */ }
+		} catch (e) { /* 静默降级，保留旧分类 */ } finally {
+			categoriesLoading = false;
+		}
 	}
 
 	/**
@@ -161,6 +186,60 @@
 	}
 
 	/**
+	 * 一次性拉取全部商品，供「上新 / 价格」排序使用。
+	 * 客户端排序只能作用于已加载的数据：如果仍按 10 条分页，翻页后更便宜的商品不会上浮，
+	 * 因此切到排序模式时把全部商品拉完再排（商品量小，代价可接受）。
+	 * 拉取过程中保持 loading，结束统一置 finished，避免滚动到底触发重复续页请求。
+	 */
+	async function loadAll(reset) {
+		if (!reset && (loading.value || finished.value)) return;
+		if (reset) {
+			pageNum.value = 1;
+			finished.value = false;
+			loadError.value = false;
+			list.value = [];
+		}
+		const seq = ++loadSeq;
+		const categoryId = activeCategory.value;
+		loading.value = true;
+		try {
+			let collected = [];
+			let fetchPage = 1;
+			let total = 0;
+			while (true) {
+				const page = await api.products({ pageNum: fetchPage, pageSize: MAX_PAGE_SIZE, categoryId });
+				if (seq !== loadSeq || categoryId !== activeCategory.value) return;
+				total = page.total || 0;
+				const batch = page.list || [];
+				collected = collected.concat(batch);
+				// 空批次或已凑齐总数就收尾，防止后端异常时死循环
+				if (!batch.length || collected.length >= total) break;
+				fetchPage += 1;
+			}
+			if (seq !== loadSeq || categoryId !== activeCategory.value) return;
+			list.value = collected;
+			finished.value = true;
+			pageNum.value = fetchPage + 1;
+			loadError.value = false;
+		} catch (e) {
+			if (seq !== loadSeq) return;
+			// 与分页加载一致：失败保留重试入口，不显示成「没有商品」
+			loadError.value = true;
+		} finally {
+			if (seq === loadSeq) loading.value = false;
+		}
+	}
+
+	/** 按当前排序模式重新加载：综合模式走分页，其它模式一次性拉全量再排序 */
+	function reload() {
+		if (sortKey.value === 'default') {
+			load(true);
+		} else {
+			loadAll(true);
+		}
+	}
+
+	/**
 	 * 静默刷新已加载商品：切回 tab 时保持列表不闪空，失败保留旧数据。
 	 * 按 50 条分批拉取到与已加载相同的条数，避免超出单页上限导致内容"消失"。
 	 */
@@ -197,13 +276,13 @@
 	function retry() {
 		loadError.value = false;
 		finished.value = false;
-		load(true);
+		reload();
 	}
 
 	function switchCategory(id) {
 		if (activeCategory.value === id) return;
 		activeCategory.value = id;
-		load(true);
+		reload();
 	}
 
 	/** 分类面板选择：关闭面板并按所选分类重新筛选 */
@@ -218,8 +297,13 @@
 			priceAsc.value = !priceAsc.value;
 			return;
 		}
+		const previousKey = sortKey.value;
+		if (key === previousKey) return;
 		sortKey.value = key;
 		if (key === 'price') priceAsc.value = true;
+		// 综合（分页）与排序（全量）两种模式的数据范围不同，跨界时才需要重新加载
+		const crossedMode = (previousKey === 'default') !== (key === 'default');
+		if (crossedMode) reload();
 	}
 
 	function goDetail(id) {
@@ -227,14 +311,19 @@
 	}
 
 	onShow(() => {
+		// 每次回到页面都静默刷新分类，后台新增/改名的分类才能及时出现
+		loadCategories();
 		if (!list.value.length) {
-			loadCategories();
-			load(true);
+			reload();
 		} else {
 			refresh();
 		}
 	});
-	onReachBottom(() => { load(false); });
+	onReachBottom(() => {
+		// 排序模式已一次性拉全量，不再触发续页（load 内部也有 loading/finished 兜底）
+		if (sortKey.value !== 'default') return;
+		load(false);
+	});
 </script>
 
 <style lang="scss" scoped>
@@ -279,13 +368,6 @@
 	}
 	.sort-item { font-size: $fs-meta; color: $muted; }
 	.sort-item.on { color: $red; font-weight: 600; }
-
-	/* ---------- 说明条 ---------- */
-	.notice {
-		margin: $sp-3 $gutter 0; padding: $sp-3 $sp-4;
-		background: rgba(156, 73, 57, .08); border-radius: $r-input;
-	}
-	.notice text { font-size: $fs-caption; color: #8a4a3c; line-height: 1.6; }
 
 	/* ---------- 商品双列网格 ---------- */
 	.grid { display: flex; flex-wrap: wrap; justify-content: space-between; padding: $sp-4 $gutter 0; }

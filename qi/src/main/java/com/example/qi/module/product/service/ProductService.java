@@ -265,12 +265,13 @@ public class ProductService {
         if (!StringUtils.hasText(product.getBrief()) && !StringUtils.hasText(product.getDescription())) {
             throw new BusinessException("发布条件不满足：商品介绍必填（5.2）");
         }
-        boolean hasUrl = StringUtils.hasText(product.getPurchaseUrl());
+        String purchaseUrl = trimToNull(product.getPurchaseUrl());
+        boolean hasUrl = purchaseUrl != null;
         boolean hasContact = StringUtils.hasText(product.getContact());
         if (!hasUrl && !hasContact) {
             throw new BusinessException("发布条件不满足：至少配置一种有效购买方式（外部链接或商家联系方式）");
         }
-        if (hasUrl && !isHttpUrl(product.getPurchaseUrl())) {
+        if (hasUrl && !isHttpUrl(purchaseUrl)) {
             throw new BusinessException("购买链接格式不正确，需以 http:// 或 https:// 开头");
         }
     }
@@ -304,10 +305,15 @@ public class ProductService {
         product.setMainImageUrl(request.getMainImageUrl());
         product.setImages(joinImages(request.getImages()));
         product.setDisplayPrice(request.getDisplayPrice());
-        product.setPurchaseUrl(request.getPurchaseUrl());
+        product.setPurchaseUrl(trimToNull(request.getPurchaseUrl()));
         product.setContact(request.getContact());
         product.setImageAuthNote(request.getImageAuthNote());
         product.setSortOrder(request.getSortOrder() == null ? 0 : request.getSortOrder());
+    }
+
+    /** 购买链接去空白：纯空白统一存 null，避免「看起来有链接」却打不开 */
+    private String trimToNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
     }
 
     /** 图片组序列化：空值统一存 null，避免出现空串分段 */

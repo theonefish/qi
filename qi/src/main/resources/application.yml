@@ -15,6 +15,10 @@ spring:
     multipart:
       max-file-size: 100MB      # 全局上限放宽到视频档（100MB），图片/音频的实际 20MB 限制在 LocalStorageServiceImpl 按类型校验
       max-request-size: 120MB
+  jackson:
+    # 与数据源 serverTimezone 保持一致，接口返回时间带明确时区口径，
+    # 避免小程序按手机时区分组「今天/昨天」时错位
+    time-zone: Asia/Shanghai
 
 sa-token:
   token-name: Authorization   # 前端请求头：Authorization: <token>

@@ -6,8 +6,10 @@ const ANON_KEY = 'shuqi_anonymous_id';
 const PENDING_EVENTS_KEY = 'shuqi_pending_events';
 const PENDING_LIMIT = 200;
 let visitId = '';
-let behaviorQueue = [];
+export let behaviorQueue = [];
 let flushTimer = null;
+// 已落盘的事件对象：同一条事件不重复写盘（onHide 预落盘后发送失败会再走一次 persistPending）
+const persistedEvents = new WeakSet();
 
 function uuid() {
 	return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -60,18 +62,64 @@ export function flushBehaviors() {
 	flush();
 }
 
-/** 把缓冲事件落盘：发送失败或 App 退出前调用，下次启动补报 */
-function persistPending(events) {
-	if (!events.length) return;
-	const stored = uni.getStorageSync(PENDING_EVENTS_KEY) || [];
-	const merged = stored.concat(events).slice(-PENDING_LIMIT);
-	uni.setStorageSync(PENDING_EVENTS_KEY, merged);
+/**
+ * 清空内存中的上报状态：待发队列、合并定时器与当前会话标识。
+ * 用户清除本机数据后调用，避免旧会话的事件继续上报、下次访问仍沿用旧 visitId。
+ */
+export function resetLocalState() {
+	behaviorQueue = [];
+	if (flushTimer) {
+		clearTimeout(flushTimer);
+		flushTimer = null;
+	}
+	visitId = '';
 }
 
-function send(events) {
+/** 取出落盘条目里的事件本体（旧版落盘直接存事件对象，这里做兼容） */
+function pendingEventOf(item) {
+	return item && item.event ? item.event : item;
+}
+
+/**
+ * 把缓冲事件写入本地存储：App 退出或发送失败时调用，下次启动补报。
+ * 每条事件固化当前 visitId，补报时按原会话上报，避免旧事件挂到新会话被后端去重误判。
+ */
+export function persistPending(events) {
+	if (!events || !events.length) return;
+	const batchVisitId = currentVisitId();
+	const stored = uni.getStorageSync(PENDING_EVENTS_KEY) || [];
+	const pending = [];
+	events.forEach((event) => {
+		if (persistedEvents.has(event)) return; // 已在 onHide 落过盘，不再重复写入
+		persistedEvents.add(event);
+		pending.push({ visitId: batchVisitId, event: event });
+	});
+	if (!pending.length) return;
+	uni.setStorageSync(PENDING_EVENTS_KEY, stored.concat(pending).slice(-PENDING_LIMIT));
+}
+
+/** 从落盘缓冲中移除已发送成功的事件（按内容匹配），避免下次启动重复补报 */
+function removePending(events) {
+	const stored = uni.getStorageSync(PENDING_EVENTS_KEY) || [];
+	if (!stored.length) return;
+	const keys = events.map((event) => JSON.stringify(event));
+	const remaining = stored.slice();
+	keys.forEach((key) => {
+		const index = remaining.findIndex((item) => JSON.stringify(pendingEventOf(item)) === key);
+		if (index >= 0) remaining.splice(index, 1);
+	});
+	if (remaining.length) uni.setStorageSync(PENDING_EVENTS_KEY, remaining);
+	else uni.removeStorageSync(PENDING_EVENTS_KEY);
+}
+
+function send(events, sessionId, fromPending) {
 	if (!events.length) return;
-	api.reportBehaviors({ anonymousId: anonymousId(), visitId: currentVisitId(), events })
-		.catch(() => persistPending(events)); // 发送失败落盘，不静默丢弃
+	api.reportBehaviors({ anonymousId: anonymousId(), visitId: sessionId || currentVisitId(), events })
+		.then(() => removePending(events)) // 发送成功后才删盘，失败保留等待下次补报
+		.catch(() => {
+			// 补报失败时事件仍留在盘上，不重复写入；正常发送失败才落盘
+			if (!fromPending) persistPending(events);
+		});
 }
 
 function flush() {
@@ -80,10 +128,18 @@ function flush() {
 	if (events.length) send(events);
 }
 
-/** 启动时补报上次退出前未发出的事件 */
+/** 启动时补报上次退出前未发出的事件（发送成功后才删盘，失败保留） */
 function flushPendingEvents() {
 	const stored = uni.getStorageSync(PENDING_EVENTS_KEY) || [];
 	if (!stored.length) return;
-	uni.removeStorageSync(PENDING_EVENTS_KEY);
-	send(stored);
+	// 按落盘时的会话分组：旧会话事件不能挂到新会话，否则会被后端会话内去重
+	const groups = {};
+	stored.forEach((item) => {
+		const sessionId = (item && item.visitId) || '';
+		const key = sessionId || 'legacy';
+		(groups[key] = groups[key] || []).push(pendingEventOf(item));
+	});
+	Object.keys(groups).forEach((key) => {
+		send(groups[key], key === 'legacy' ? '' : key, true);
+	});
 }

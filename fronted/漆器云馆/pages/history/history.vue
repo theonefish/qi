@@ -25,7 +25,10 @@
 			</view>
 		</view>
 
-		<empty-state v-if="loaded && list.length === 0" text="还没有浏览记录"
+		<!-- 失败与「确实没有记录」区分：失败给重试入口，避免误判为空 -->
+		<empty-state v-if="loaded && loadError && list.length === 0" text="浏览记录加载失败，请检查网络后重试"
+			action-text="重新加载" @action="load" />
+		<empty-state v-else-if="loaded && list.length === 0" text="还没有浏览记录"
 			hint="看过的章节、藏品、工艺和传承人会出现在这里" />
 	</view>
 </template>
@@ -39,6 +42,8 @@
 
 	const list = ref([]);
 	const loaded = ref(false);
+	/** 加载失败标记：区分「没有记录」与「请求失败」，失败时提供重试 */
+	const loadError = ref(false);
 
 	const groups = computed(() => {
 		const result = [];
@@ -88,9 +93,13 @@
 	}
 
 	async function load() {
+		loadError.value = false;
 		try {
 			list.value = (await api.history(anonymousId(), 50)) || [];
-		} catch (e) { /* request 已提示 */ }
+		} catch (e) {
+			// 请求失败保留已有数据，标记错误以便展示重试入口
+			loadError.value = true;
+		}
 		loaded.value = true;
 	}
 

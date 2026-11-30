@@ -14,7 +14,8 @@
 			</template>
 		</media-row>
 
-		<empty-state v-if="loaded && loadError" text="收藏加载失败，请检查网络后重试"
+		<!-- 错误态仅在无数据时显示：已有列表时保留展示，不被错误提示覆盖 -->
+		<empty-state v-if="loaded && loadError && list.length === 0" text="收藏加载失败，请检查网络后重试"
 			action-text="重新加载" @action="load" />
 		<empty-state v-else-if="loaded && list.length === 0" text="还没有收藏藏品"
 			hint="在云展馆鉴赏或藏品详情页点击「♡ 收藏」即可加入"

@@ -68,7 +68,7 @@
 						<text class="branch-kicker">MAKE A CHOICE</text>
 						<text class="branch-q">{{ toPlainText(n.content) || '请选择你想走的路线' }}</text>
 						<view class="branch-btns" v-if="chosen[n.id] === undefined">
-							<view class="branch-btn" v-for="c in n.choices" :key="c.id" @click="choose(n, c)">{{ c.label }}</view>
+							<view class="branch-btn" v-for="c in n.choices" :key="c.id" @click="chooseFrom(n, c)">{{ c.label }}</view>
 						</view>
 						<view class="branch-chosen" v-else>
 							<text class="bc-label">已选 · {{ chosenLabel(n) }}</text>
@@ -79,7 +79,8 @@
 
 				<!-- 图文节点：富文本与术语混排，术语与正文同行显示，点击弹释义 -->
 								<template v-else-if="n.nodeType === 'TEXT'">
-					<rich-terms :text="n.contentHtml" :term-map="termMap" @term="openTerm" class="rich-block" />
+					<rich-terms :text="n.contentHtml" :term-map="termMap" @term="openTerm"
+						@media-load="onMediaLoad" class="rich-block" />
 				</template>
 
 				<!-- 时间轴节点 -->
@@ -88,7 +89,8 @@
 						<view class="timeline-item" v-for="ev in n.events" :key="ev.id">
 							<text class="tl-time">{{ ev.eventTime }}</text>
 							<text class="tl-title">{{ ev.title }}</text>
-							<rich-terms class="tl-desc" v-if="ev.description" :text="ev.description" :term-map="termMap" @term="openTerm" />
+							<rich-terms class="tl-desc" v-if="ev.description" :text="ev.description" :term-map="termMap"
+								@term="openTerm" @media-load="onMediaLoad" />
 						</view>
 					</view>
 				</template>
@@ -153,8 +155,8 @@
 				</view>
 			</view>
 
-			<!-- 章节结尾（完成本章） -->
-			<view class="finish" id="finish">
+			<!-- 章节结尾（完成本章）：加载失败时整块不渲染，避免错误态下出现「完成本章」 -->
+			<view class="finish" id="finish" v-if="chapter">
 				<view class="finish-mark"><text class="fm-char">✓</text></view>
 				<text class="finish-title">{{ completed ? '本章参观完成' : '阅读到这里，为本章画上句号' }}</text>
 				<text class="finish-desc">{{ finishDesc }}</text>
@@ -165,7 +167,7 @@
 					<text class="nav-hint" v-if="prevChapter" @click="goPrev">‹ 上一章 · {{ prevChapter.title }}</text>
 					<text class="nav-hint nav-next" v-if="nextChapter" @click="goNext">下一章 · {{ nextChapter.title }} ›</text>
 				</view>
-				<text class="next-hint" v-else>你已完成本次参观 · 可从序章再看一遍</text>
+				<text class="next-hint" :class="{ 'next-hint-link': completed }" v-else @click="backToStart">你已完成本次参观 · 可从序章再看一遍</text>
 			</view>
 		</view>
 		<view class="bottom-space"></view>
@@ -196,10 +198,11 @@
 
 <script setup>
 	import { ref, computed, nextTick, reactive } from 'vue';
-	import { onLoad, onShow, onPageScroll } from '@dcloudio/uni-app';
+	import { onLoad, onShow, onHide, onPageScroll } from '@dcloudio/uni-app';
 	import { api, full } from '../../utils/api.js';
 	import { anonymousId, report } from '../../utils/visitor.js';
 	import { collectTermIds, toPlainText, toRichHtml } from '../../utils/term.js';
+	import { chapterOrderAt } from '../../utils/chapter.js';
 
 	// back_main（7.11）：从关联详情页返回章节主线时上报（§3 补实现）
 	let backFromRelation = false;
@@ -208,6 +211,8 @@
 	const chapter = ref(null);
 	/** 章节加载失败标记：区分「加载中」与「加载失败」，失败时提供重试入口 */
 	const loadError = ref(false);
+	/** 已发布章节顺序列表：章号统一按 chapterOrderAt 计算，与进度页/云展馆口径一致 */
+	const chapterList = ref([]);
 	const nodes = ref([]);
 	const relations = ref([]);
 	const termMap = reactive({});
@@ -221,6 +226,9 @@
 	let lastScrollAt = 0;
 	/** 断点位置上次上报时间：快速滚动时节流，分支选择路径的主动上报不受限 */
 	let lastPositionAt = 0;
+	/** 节流窗口内最后一次待上报的节点：窗口结束时补发，避免丢掉尾部变更 */
+	let pendingPosition = null;
+	let positionTimer = null;
 
 	const readPercent = ref(0);
 	const expanded = ref({});
@@ -228,6 +236,8 @@
 	const nextChapter = ref(null);
 	const prevChapter = ref(null);
 	let loaded = false;
+	/** 完成本章请求进行中标记：await 期间重复点击不再发第二次请求 */
+	let completing = false;
 
 	// ---- 分支叙事（设计稿 §10.1）：抉择选择 + 活跃路径渲染 ----
 	const chosen = ref({});        // { 分支节点id: 选项id }
@@ -277,9 +287,15 @@
 		return String(n || 0).padStart(2, '0');
 	}
 
+	/** 章号：与进度页/云展馆统一按 chapterOrderAt 计算（序章不占号），避免同章三处编号不一致 */
 	const chapterNo = computed(() => {
 		if (!chapter.value) return '';
-		return (chapter.value.chapterType === 0 ? '序章 · ' : '') + 'CHAPTER ' + pad(chapter.value.sortOrder);
+		const idx = chapterList.value.findIndex(
+			(c) => Number(c.chapterId != null ? c.chapterId : c.id) === Number(chapterId.value)
+		);
+		const order = idx >= 0 ? chapterOrderAt(chapterList.value, idx) : chapter.value.sortOrder;
+		if (chapter.value.chapterType === 0) return '序章 · CHAPTER';
+		return 'CHAPTER ' + pad(order);
 	});
 
 	/** 查看大图：点击封面或「查看大图」按钮，全屏浏览本章主视觉 */
@@ -321,10 +337,13 @@
 			if (!chapterId.value) {
 				const list = await api.chapters();
 				if (!list || !list.length) {
+					// 没有可读章节也属于加载失败：走页面错误态与重试入口，而不是停在「加载中」
+					loadError.value = true;
 					uni.showToast({ title: '暂无已发布章节', icon: 'none' });
 					return;
 				}
 				chapterId.value = list[0].id;
+				chapterList.value = list;
 			}
 			const detail = await api.chapter(chapterId.value);
 			chapter.value = detail.chapter;
@@ -351,10 +370,19 @@
 			relations.value = detail.relations || [];
 
 			// 完成状态与章节顺序（供完成反馈与下一章入口）
-			const progress = await api.progressList(anonymousId());
-			const self = (progress || []).find((p) => p.chapterId === Number(chapterId.value));
+			// 进度接口单独兜底：它失败不代表章节读不了，按「空进度」继续初始化，避免整页功能静默失效
+			let progress = [];
+			try {
+				progress = (await api.progressList(anonymousId())) || [];
+				chapterList.value = progress;
+			} catch (e) {
+				uni.showToast({ title: '进度信息加载失败，可继续阅读', icon: 'none' });
+				// 进度不可用但章号仍要对齐：补一次章节列表；再失败才退回 sortOrder 兜底
+				try { chapterList.value = (await api.chapters()) || []; } catch (e2) { /* 保持空列表 */ }
+			}
+			const self = progress.find((p) => p.chapterId === Number(chapterId.value));
 			completed.value = !!(self && self.completed);
-			const idx = (progress || []).findIndex((p) => p.chapterId === Number(chapterId.value));
+			const idx = progress.findIndex((p) => p.chapterId === Number(chapterId.value));
 			nextChapter.value = idx >= 0 && idx < progress.length - 1 ? progress[idx + 1] : null;
 			prevChapter.value = idx > 0 ? progress[idx - 1] : null;
 			// 断点续读还原分支选择（§10.3：choicePath = [{"n":分支id,"c":选项id}]）
@@ -368,7 +396,8 @@
 
 			report('enter_chapter', { chapterId: Number(chapterId.value) });
 			loaded = true;
-			setTimeout(() => { measure(); tryResume(); }, 500);
+			// 首屏布局稳定后再测坐标；续读定位依赖测量结果，必须放到测量回调里执行
+			setTimeout(() => { measure(tryResume); }, 500);
 		} catch (e) {
 			// 非法/已下架章节、弱网失败：不再停留「加载中」，给失败态与重试入口
 			loadError.value = true;
@@ -399,8 +428,13 @@
 		}
 	}
 
-	/** 测量各节点顶部位置与内容总高（阅读百分比 = 滚动 / (内容高 - 视口高)，14.5 阅读进度） */
-	function measure() {
+	/**
+	 * 测量各节点顶部位置与内容总高（阅读百分比 = 滚动 / (内容高 - 视口高)，14.5 阅读进度）。
+	 * onMeasured 在坐标写入后执行：首屏续读定位必须等测量结果出来再滚动，否则拿不到坐标。
+	 */
+	function measure(onMeasured) {
+		// 重测前清掉旧坐标：分支切换/节点隐藏后，残留坐标会让定位与高亮落在错误位置
+		Object.keys(nodeTops).forEach((key) => { delete nodeTops[key]; });
 		const query = uni.createSelectorQuery();
 		query.selectAll('.node-section').boundingClientRect();
 		query.select('.page').boundingClientRect();
@@ -412,6 +446,7 @@
 				if (r && r.id) nodeTops[r.id.replace('node-', '')] = r.top + scrollTop;
 			});
 			if (res[1]) contentHeight = res[1].height;
+			if (typeof onMeasured === 'function') onMeasured();
 		});
 	}
 
@@ -419,6 +454,43 @@
 	function measureSoon() {
 		clearTimeout(measureTimer);
 		measureTimer = setTimeout(measure, 200);
+	}
+
+	let mediaLoadTimer = null;
+	/** 正文图片加载完成会撑高节点：300ms 防抖后重测坐标，连续多图只测一次 */
+	function onMediaLoad() {
+		clearTimeout(mediaLoadTimer);
+		mediaLoadTimer = setTimeout(() => measure(), 300);
+	}
+
+	/** 真正发送断点位置（接口幂等）；发出后清空待补发标记 */
+	function sendReadPosition(nodeId) {
+		if (!nodeId) return;
+		pendingPosition = null;
+		const hasBranch = Object.keys(chosen.value).length > 0;
+		api.readPosition({
+			anonymousId: anonymousId(),
+			chapterId: Number(chapterId.value),
+			nodeId,
+			choicePath: hasBranch ? JSON.stringify(toChoicePath()) : undefined
+		}).catch(() => {});
+	}
+
+	/** 断点位置节流上报：首次立即发；窗口内只记最后一次，窗口结束时补发，保证尾部不丢 */
+	function reportPositionThrottled(nodeId) {
+		pendingPosition = nodeId;
+		const now = Date.now();
+		if (now - lastPositionAt >= 1500) {
+			lastPositionAt = now;
+			sendReadPosition(pendingPosition);
+			return;
+		}
+		if (positionTimer) return;
+		positionTimer = setTimeout(() => {
+			positionTimer = null;
+			lastPositionAt = Date.now();
+			sendReadPosition(pendingPosition);
+		}, 1500 - (now - lastPositionAt));
 	}
 
 	onPageScroll((e) => {
@@ -429,27 +501,16 @@
 		if (now - lastScrollAt < 180) return;
 		lastScrollAt = now;
 		let current = null;
-		for (const n of nodes.value) {
+		// 只在实际渲染的节点里匹配当前位置：nodeTops 查不到坐标的节点直接跳过
+		for (const n of visibleNodes.value) {
 			const top = nodeTops[n.id];
 			if (top !== undefined && e.scrollTop >= top - 150) current = n.id;
 		}
 		if (current && current !== currentNodeId.value) {
 			currentNodeId.value = current;
-			const cid = Number(chapterId.value);
-			// 行为上报 + 断点续读位置（5.6：浏览到节点时更新；分支章节附带选择路径 §10.4）
-			report('view_node', { chapterId: cid, nodeId: current });
-			const hasBranch = Object.keys(chosen.value).length > 0;
-			// 快速滚动会连续切换节点：断点位置 1.5s 节流上报（位置上报是幂等的，但没必要连发十几次）
-			const now = Date.now();
-			if (now - lastPositionAt >= 1500) {
-				lastPositionAt = now;
-				api.readPosition({
-					anonymousId: anonymousId(),
-					chapterId: cid,
-					nodeId: current,
-					choicePath: hasBranch ? JSON.stringify(toChoicePath()) : undefined
-				}).catch(() => {});
-			}
+			report('view_node', { chapterId: Number(chapterId.value), nodeId: current });
+			// 快速滚动会连续切换节点：断点位置 1.5s 节流上报，窗口结束补发最后一次
+			reportPositionThrottled(current);
 		}
 	});
 
@@ -469,6 +530,12 @@
 
 	function scrollToEnd() {
 		uni.pageScrollTo({ scrollTop: 999999, duration: 400 });
+	}
+
+	/** 「可从序章再看一遍」：仅已完成本章时可点，回到本章顶部（第一个节点） */
+	function backToStart() {
+		if (!completed.value) return;
+		uni.pageScrollTo({ scrollTop: 0, duration: 300 });
 	}
 
 	function toggleStep(key) {
@@ -500,6 +567,15 @@
 		}
 	});
 
+	// 离开页面（切后台/跳转）立即补发最后一次断点，不等 1.5s 节流窗口结束
+	onHide(() => {
+		if (pendingPosition) {
+			clearTimeout(positionTimer);
+			positionTimer = null;
+			sendReadPosition(pendingPosition);
+		}
+	});
+
 	// ---------------- 分支叙事交互（§10.3） ----------------
 
 	function chosenLabel(n) {
@@ -509,6 +585,15 @@
 
 	function toChoicePath() {
 		return Object.entries(chosen.value).map(([bid, cid]) => ({ n: Number(bid), c: cid }));
+	}
+
+	/**
+	 * 选项点击入口：非「浏览全部」模式下，灰显（不在活跃路径）的分支不允许改选，
+	 * 避免把无效路径写进断点，把用户带离当前主线。
+	 */
+	function chooseFrom(n, c) {
+		if (!showAll.value && !pathIdSet.value.has(n.id)) return;
+		choose(n, c);
 	}
 
 	/** 抉择：记录选择 → 上报 → 续读位置带分支路径 → 展开并跳转到所选路线的图文内容（§10.3） */
@@ -530,9 +615,21 @@
 	function reselect(n) {
 		const idx = activePath.value.findIndex((x) => x.id === n.id);
 		const keep = {};
-		for (const item of activePath.value.slice(0, idx)) {
-			if (item.nodeType === 'BRANCH' && chosen.value[item.id] !== undefined) {
-				keep[item.id] = chosen.value[item.id];
+		if (idx >= 0) {
+			for (const item of activePath.value.slice(0, idx)) {
+				if (item.nodeType === 'BRANCH' && chosen.value[item.id] !== undefined) {
+					keep[item.id] = chosen.value[item.id];
+				}
+			}
+		} else {
+			// 分支不在活跃路径上（如在「浏览全部」里回看旧分支）：idx 为 -1，
+			// 不能走 slice(0, -1)（会误删最后一项），改为按节点顺序保留它之前的选择
+			const boundary = sortedNodes.value.findIndex((x) => x.id === n.id);
+			for (let i = 0; i < boundary; i++) {
+				const item = sortedNodes.value[i];
+				if (item.nodeType === 'BRANCH' && chosen.value[item.id] !== undefined) {
+					keep[item.id] = chosen.value[item.id];
+				}
 			}
 		}
 		chosen.value = keep;
@@ -563,12 +660,15 @@
 	}
 
 	async function onComplete() {
-		if (completed.value) return;
+		// in-flight 锁：await 期间重复点击不再发第二次请求
+		if (completed.value || completing) return;
+		completing = true;
 		try {
 			const res = await api.completeChapter({ anonymousId: anonymousId(), chapterId: Number(chapterId.value) });
 			completed.value = true;
 			uni.showToast({ title: res.firstTime ? `已完成 ${res.completedMain}/${res.totalMain} 章` : '本章已标记完成', icon: 'none' });
 		} catch (e) { /* toast 已在 request 中提示 */ }
+		finally { completing = false; }
 	}
 
 	function goNext() {
@@ -757,6 +857,8 @@
 	}
 	.complete-btn[disabled] { opacity: .6; color: #fff5e9; background: $red; }
 	.next-hint { display: block; font-size: 22rpx; color: #8d7860; margin-top: 22rpx; }
+	/* 已完成时这句提示可点（回到本章顶部），用下划线给出可点击暗示 */
+	.next-hint-link { color: $red; text-decoration: underline; }
 	.chapter-nav { display: flex; justify-content: space-between; align-items: center; margin-top: 22rpx; }
 	.nav-hint {
 		display: block; font-size: 22rpx; color: #8d7860; max-width: 48%;

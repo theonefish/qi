@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -67,8 +68,12 @@ public class ChapterService {
     public record AdminChapterDetail(Chapter chapter, List<ChapterNode> nodes, List<ContentRelation> relations) {
     }
 
-    /** 小程序关联卡（5.4：前台只展示有效目标） */
-    public record AppRelationCard(String targetType, Long targetId, String name) {
+    /** 小程序关联卡（5.4：前台只展示有效目标）；image 为缩略图，目标没有配图时为空 */
+    public record AppRelationCard(String targetType, Long targetId, String name, String image) {
+    }
+
+    /** 小程序工序步骤视图：把工序配图的 mediaId 解析为可访问地址，供章节 PROCESS 节点直接渲染 */
+    public record AppStepView(Long id, String name, String intro, String mediaUrl) {
     }
 
     /** 小程序节点视图：五类节点字段扁平化，前端按 nodeType 取用；TEXT 的 contentHtml 为图文混排富文本 */
@@ -78,7 +83,7 @@ public class ChapterService {
                               List<MediaAsset> media, List<TimelineEvent> events,
                               String quoteText, String quoteSource,
                               String inheritorName, String inheritorPhotoUrl,
-                              Craft craft, List<CraftStep> steps,
+                              Craft craft, List<AppStepView> steps,
                               Long nextNodeId, List<AppChoiceView> choices) {
     }
 
@@ -228,7 +233,7 @@ public class ChapterService {
         String inheritorName = null;
         String inheritorPhotoUrl = null;
         Craft craft = null;
-        List<CraftStep> steps = List.of();
+        List<AppStepView> steps = List.of();
         String contentHtml = "";
         switch (node.getNodeType()) {
             case "TIMELINE" -> {
@@ -261,7 +266,18 @@ public class ChapterService {
                     if (!stepIds.isEmpty()) {
                         Map<Long, CraftStep> map = craftStepMapper.selectBatchIds(stepIds).stream()
                                 .collect(Collectors.toMap(CraftStep::getId, s -> s));
-                        steps = stepIds.stream().map(map::get).filter(Objects::nonNull).toList();
+                        // 步骤配图一次批量取回 media_asset，避免在步骤循环里逐条查库
+                        List<Long> mediaIds = map.values().stream()
+                                .map(CraftStep::getMediaId).filter(Objects::nonNull).distinct().toList();
+                        Map<Long, MediaAsset> mediaMap = mediaIds.isEmpty() ? Map.of()
+                                : mediaAssetMapper.selectBatchIds(mediaIds).stream()
+                                        .collect(Collectors.toMap(MediaAsset::getId, m -> m));
+                        steps = stepIds.stream().map(map::get).filter(Objects::nonNull)
+                                .map(s -> new AppStepView(s.getId(), s.getName(), s.getIntro(),
+                                        s.getMediaId() == null ? null
+                                                : mediaMap.get(s.getMediaId()) == null ? null
+                                                : mediaMap.get(s.getMediaId()).getUrl()))
+                                .toList();
                     }
                 }
             }
@@ -372,27 +388,43 @@ public class ChapterService {
         return refs.stream().map(r -> map.get(r.getMediaId())).filter(Objects::nonNull).toList();
     }
 
-    /** 关联卡过滤：仅返回目标已发布的关联卡（5.4；目标存在性在关联保存时已校验） */
+    /**
+     * 关联卡过滤：仅返回目标已发布的关联卡（5.4；目标存在性在关联保存时已校验）。
+     * 各类型目标先批量查回再按原顺序组装，避免关联条数多时逐条查库。
+     */
     private List<AppRelationCard> buildRelationCards(Long chapterId) {
+        List<ContentRelation> relations = relationService.listBySource("chapter", chapterId);
+        if (relations.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Artifact> artifacts = batchMap(idsOfType(relations, "artifact"),
+                ids -> artifactMapper.selectBatchIds(ids), Artifact::getId);
+        Map<Long, Craft> crafts = batchMap(idsOfType(relations, "craft"),
+                ids -> craftMapper.selectBatchIds(ids), Craft::getId);
+        Map<Long, Inheritor> inheritors = batchMap(idsOfType(relations, "inheritor"),
+                ids -> inheritorMapper.selectBatchIds(ids), Inheritor::getId);
         List<AppRelationCard> cards = new ArrayList<>();
-        for (ContentRelation relation : relationService.listBySource("chapter", chapterId)) {
+        for (ContentRelation relation : relations) {
             switch (relation.getTargetType()) {
                 case "artifact" -> {
-                    Artifact artifact = artifactMapper.selectById(relation.getTargetId());
+                    Artifact artifact = artifacts.get(relation.getTargetId());
                     if (artifact != null && artifact.getStatus() == ContentStatus.PUBLISHED.getCode()) {
-                        cards.add(new AppRelationCard("artifact", artifact.getId(), artifact.getName()));
+                        cards.add(new AppRelationCard("artifact", artifact.getId(), artifact.getName(),
+                                artifact.getMainImageUrl()));
                     }
                 }
                 case "craft" -> {
-                    Craft craft = craftMapper.selectById(relation.getTargetId());
+                    Craft craft = crafts.get(relation.getTargetId());
                     if (craft != null && craft.getStatus() == ContentStatus.PUBLISHED.getCode()) {
-                        cards.add(new AppRelationCard("craft", craft.getId(), craft.getName()));
+                        // Craft 实体没有封面字段，工艺卡继续用前端「工」字占位
+                        cards.add(new AppRelationCard("craft", craft.getId(), craft.getName(), null));
                     }
                 }
                 case "inheritor" -> {
-                    Inheritor inheritor = inheritorMapper.selectById(relation.getTargetId());
+                    Inheritor inheritor = inheritors.get(relation.getTargetId());
                     if (inheritor != null && inheritor.getStatus() == ContentStatus.PUBLISHED.getCode()) {
-                        cards.add(new AppRelationCard("inheritor", inheritor.getId(), inheritor.getName()));
+                        cards.add(new AppRelationCard("inheritor", inheritor.getId(), inheritor.getName(),
+                                inheritor.getPhotoUrl()));
                     }
                 }
                 default -> {
@@ -401,6 +433,26 @@ public class ChapterService {
             }
         }
         return cards;
+    }
+
+    /** 收集关联列表里某类目标的 ID（去重，保持原顺序无关） */
+    private List<Long> idsOfType(List<ContentRelation> relations, String targetType) {
+        return relations.stream()
+                .filter(r -> targetType.equals(r.getTargetType()))
+                .map(ContentRelation::getTargetId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+    }
+
+    /** 按 ID 批量取回目标并转成 id → 实体映射；没有目标时返回空映射，省掉一次查询 */
+    private <T> Map<Long, T> batchMap(List<Long> ids,
+                                      Function<List<Long>, List<T>> loader,
+                                      Function<T, Long> idGetter) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return loader.apply(ids).stream().collect(Collectors.toMap(idGetter, t -> t));
     }
 
     /** 章节发布校验（5.2：标题、封面、摘要、章节类型、排序值、至少一个有效叙事节点） */

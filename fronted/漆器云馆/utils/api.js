@@ -70,8 +70,8 @@ function request(path, options = {}) {
 }
 
 export const api = {
-	// 章节（FR-02 / FR-03）
-	chapters: () => request('/app/chapters'),
+	// 章节（FR-02 / FR-03）；options 透传 silent，供首页并行加载时避免重复弹错
+	chapters: (options) => request('/app/chapters', options),
 	chapter: (id) => request('/app/chapters/' + id),
 	// 藏品（FR-07 / FR-08）
 	artifacts: (params) => request('/app/artifacts' + qs(params)),
@@ -93,21 +93,23 @@ export const api = {
 	// 意见反馈（FR-12 补充：提交 / 我的反馈与回复）
 	submitFeedback: (data) => request('/app/feedback', { method: 'POST', data }),
 	myFeedbacks: (anonymousId) => request('/app/feedback' + qs({ anonymousId })),
-	// 术语批量释义（FR-06，正文 [[term:ID]] 标记解析后调用）
-	terms: (ids) => request('/app/terms' + qs({ ids: ids.join(',') })),
-	// 访客：进度 / 断点续读 / 收藏 / 行为上报
-	summary: (anonymousId) => request('/app/visitor/summary' + qs({ anonymousId })),
+	// 术语批量释义（FR-06，正文 [[term:ID]] 标记解析后调用）：辅助请求，各页面自行 catch，不弹网络异常
+	terms: (ids) => request('/app/terms' + qs({ ids: ids.join(',') }), { silent: true }),
+	// 访客：进度 / 断点续读 / 收藏 / 行为上报；summary 支持透传 silent
+	summary: (anonymousId, options) => request('/app/visitor/summary' + qs({ anonymousId }), options),
 	progressList: (anonymousId) => request('/app/visitor/progress' + qs({ anonymousId })),
 	readPosition: (data) => request('/app/visitor/progress/read', { method: 'POST', data }),
 	completeChapter: (data) => request('/app/visitor/progress/complete', { method: 'POST', data }),
 	favorites: (anonymousId) => request('/app/visitor/favorites' + qs({ anonymousId })),
 	addFavorite: (data) => request('/app/visitor/favorites', { method: 'POST', data }),
 	removeFavorite: (params) => request('/app/visitor/favorites' + qs(params), { method: 'DELETE' }),
+	// 收藏状态查询：辅助请求，页面自行 catch
 	isFavorite: (anonymousId, targetType, targetId) =>
-		request('/app/visitor/favorites/exists' + qs({ anonymousId, targetType, targetId })),
+		request('/app/visitor/favorites/exists' + qs({ anonymousId, targetType, targetId }), { silent: true }),
 	// 浏览记录（FR-12 P1）
 	history: (anonymousId, limit) => request('/app/visitor/history' + qs({ anonymousId, limit })),
-	recordHistory: (data) => request('/app/visitor/history', { method: 'POST', data }),
+	// 浏览记录写入：辅助请求，页面自行 catch
+	recordHistory: (data) => request('/app/visitor/history', { method: 'POST', data, silent: true }),
 	clearHistory: (anonymousId) => request('/app/visitor/history' + qs({ anonymousId }), { method: 'DELETE' }),
 	reportBehaviors: (data) => request('/app/visitor/behaviors', { method: 'POST', data })
 };

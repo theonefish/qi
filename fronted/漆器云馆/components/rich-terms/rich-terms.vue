@@ -8,7 +8,7 @@
 				<text>配图加载失败</text>
 			</view>
 			<image v-else-if="block.type === 'image'" class="rt-img" :src="fullUrl(block.src)" mode="widthFix"
-				:style="imgStyle(block)" @error="markFailed(block.src)" />
+				:style="imgStyle(block)" @error="markFailed(block.src)" @load="$emit('media-load')" />
 			<view v-else class="rt-line" :class="{ 'rt-line-dark': dark }">
 				<template v-for="(seg, si) in block.segs" :key="si">
 					<text v-if="seg.term" class="rt-term" :class="{ 'rt-term-dark': dark }"
@@ -41,7 +41,8 @@
 		/** 术语字典：ID -> { name, definition, source } */
 		termMap: { type: Object, default: () => ({}) }
 	});
-	defineEmits(['term']);
+	// media-load：正文图片加载完成会改变高度，通知父页面重测节点坐标
+	defineEmits(['term', 'media-load']);
 
 	const blocks = computed(() =>
 		splitRichBlocks(props.text).map((block) => ({
