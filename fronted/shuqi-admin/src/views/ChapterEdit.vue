@@ -658,7 +658,10 @@
         seen.add(c.targetNodeId)
       })
     })
-    // 环检测：从每个非分支节点沿 nextOf 走，出现重复节点即成环（默认链 + 覆盖边）
+    // 环检测：从每个非分支节点沿有效后继走，出现重复节点即成环（默认链 + 覆盖边）
+    // 有效后继与剧情树用同一套算法（effectiveNextOf），避免两处口径不一致
+    const sortedNodes = [...nodes.value].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+    const nextMap = effectiveNextOf(sortedNodes)
     const guardWalk = new Set()
     nodes.value.forEach((start) => {
       if (start.nodeType === 'BRANCH' || guardWalk.has(start.id)) return
@@ -667,7 +670,7 @@
       while (cur && !seen.has(cur.id)) {
         seen.add(cur.id)
         if (cur.nodeType === 'BRANCH') return // 分支点交给选项逻辑判断
-        const nextId = nextOf(cur)
+        const nextId = nextMap[cur.id]
         if (nextId == null) return
         cur = nodes.value.find((x) => x.id === nextId)
       }

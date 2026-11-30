@@ -1,44 +1,64 @@
 <template>
   <div>
-    <!-- 筛选条：名称 / 类别 / 状态（ADM-15） -->
+    <!-- 筛选条：左侧查询条件，右侧管理入口（ADM-15） -->
     <el-card shadow="never" class="filter-bar">
-      <el-input v-model="query.name" placeholder="商品名称" clearable @keyup.enter="load(true)" />
-      <el-select v-model="query.categoryId" placeholder="全部类别" clearable>
-        <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
-      </el-select>
-      <el-select v-model="query.status" placeholder="全部状态" clearable>
-        <el-option label="草稿" :value="0" />
-        <el-option label="已发布" :value="1" />
-        <el-option label="已下架" :value="2" />
-      </el-select>
-      <el-button type="primary" @click="load(true)">查询</el-button>
-      <el-button @click="resetQuery">重置</el-button>
-      <el-button type="info" plain @click="openCategories">类别字典</el-button>
-      <el-button type="danger" plain @click="$router.push('/products/new')">新增商品</el-button>
+      <div class="filter-group">
+        <el-input v-model="query.name" placeholder="搜索商品名称" clearable style="width: 200px"
+          @keyup.enter="load(true)" />
+        <el-select v-model="query.categoryId" placeholder="全部类别" clearable style="width: 140px">
+          <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
+        </el-select>
+        <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 120px">
+          <el-option label="草稿" :value="0" />
+          <el-option label="已发布" :value="1" />
+          <el-option label="已下架" :value="2" />
+        </el-select>
+        <el-button type="primary" @click="load(true)">查询</el-button>
+        <el-button @click="resetQuery">重置</el-button>
+      </div>
+      <div class="filter-actions">
+        <el-button type="info" plain @click="openCategories">类别字典</el-button>
+        <el-button type="danger" plain @click="$router.push('/products/new')">新增商品</el-button>
+      </div>
     </el-card>
 
     <el-card shadow="never">
       <el-table :data="list" v-loading="loading" stripe empty-text="暂无文创商品，点击右上角「新增商品」创建">
-        <el-table-column prop="id" label="ID" width="64" />
-        <el-table-column label="主图" width="90">
+        <!-- 商品信息合并为一列：缩略图 + 名称 + 简介，比拆成「ID/主图/名称」三列更好扫读 -->
+        <el-table-column label="商品" min-width="280">
           <template #default="{ row }">
-            <el-image v-if="row.mainImageUrl" :src="fullUrl(row.mainImageUrl)" fit="cover"
-              style="width: 56px; height: 48px; border-radius: 6px"
-              :preview-src-list="[fullUrl(row.mainImageUrl)]" preview-teleported />
+            <div class="prod-cell">
+              <el-image v-if="row.mainImageUrl" :src="fullUrl(row.mainImageUrl)" fit="cover" class="prod-thumb"
+                :preview-src-list="[fullUrl(row.mainImageUrl)]" preview-teleported />
+              <div v-else class="prod-thumb prod-thumb--empty">无图</div>
+              <div class="prod-meta">
+                <div class="prod-name" :title="row.name">{{ row.name }}</div>
+                <div class="prod-brief" :title="row.brief">{{ row.brief || '暂无简介' }}</div>
+              </div>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column prop="name" label="商品名称" min-width="160" show-overflow-tooltip />
         <el-table-column label="类别" width="120">
-          <template #default="{ row }">{{ categoryName(row.categoryId) }}</template>
+          <template #default="{ row }">
+            <el-tag size="small" type="info" effect="plain">{{ categoryName(row.categoryId) }}</el-tag>
+          </template>
         </el-table-column>
-        <el-table-column prop="displayPrice" label="展示价格" width="110" />
-        <el-table-column prop="sortOrder" label="排序" width="80" />
-        <el-table-column label="状态" width="90">
+        <el-table-column label="展示价格" width="120">
+          <template #default="{ row }">
+            <span v-if="row.displayPrice" class="prod-price">{{ row.displayPrice }}</span>
+            <span v-else class="prod-price prod-price--empty">未填写</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="sortOrder" label="排序" width="80" align="center" />
+        <el-table-column label="状态" width="90" align="center">
           <template #default="{ row }">
             <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="290" fixed="right">
+        <el-table-column label="更新时间" width="160">
+          <template #default="{ row }">{{ formatTime(row.updateTime) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="$router.push('/products/' + row.id + '/edit')">编辑</el-button>
             <el-button link type="warning" v-if="row.status !== 1" @click="publish(row)">发布</el-button>
@@ -142,6 +162,11 @@
   function categoryName(id) {
     const c = categories.value.find((x) => x.id === id)
     return c ? c.name : '—'
+  }
+
+  /** 后端时间字段为 ISO 字符串（2026-11-30T10:20:30），统一裁成「日期 时分」，为空显示破折号 */
+  function formatTime(value) {
+    return value ? String(value).replace('T', ' ').slice(0, 16) : '—'
   }
 
   async function loadCategories() {
@@ -299,5 +324,47 @@
 </script>
 
 <style scoped>
-  /* 筛选条与卡片间距统一在 styles/admin.css */
+  /* 筛选条基础样式在 styles/admin.css；本页改为「条件组 + 操作组」两段布局：
+     主区够宽时同一行、操作组靠右；空间不足时操作组整体换行，仍贴右，不会散成左对齐碎片 */
+  .filter-bar :deep(.el-card__body) { justify-content: space-between; }
+  .filter-group,
+  .filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+  .filter-actions { margin-left: auto; }
+
+  /* 商品信息单元格：左图右文，文字过长省略，避免撑破行高 */
+  .prod-cell { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-1) 0; }
+  .prod-thumb {
+    width: 56px;
+    height: 56px;
+    flex: 0 0 auto;
+    border-radius: var(--r-sm);
+    background: var(--paper3);
+  }
+  .prod-thumb--empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: var(--muted);
+    border: 1px dashed var(--line);
+  }
+  .prod-meta { min-width: 0; }
+  .prod-name {
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .prod-brief {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .prod-price { font-weight: 600; color: var(--red); font-variant-numeric: tabular-nums; }
+  .prod-price--empty { font-weight: 400; color: var(--muted); }
 </style>
