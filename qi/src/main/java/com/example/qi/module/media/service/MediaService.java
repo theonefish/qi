@@ -26,6 +26,14 @@ public class MediaService {
     private static final Set<String> AUDIO_EXT = Set.of("mp3", "wav", "m4a");
     private static final Set<String> VIDEO_EXT = Set.of("mp4");
 
+    /**
+     * 不参与「当前内容引用」判定的表。
+     * publish_record 存的是每次发布时刻的历史快照（只增不删），里面的图片地址代表过去用过的素材，
+     * 不代表现在仍被使用；若纳入检查，任何发布过的图片都会永久无法删除。
+     * behavior_event / admin_user 只存事件标识与账号名，不可能出现媒体地址，跳过以免大表全扫描。
+     */
+    private static final Set<String> NON_CONTENT_TABLES = Set.of("publish_record", "behavior_event", "admin_user");
+
     private final MediaAssetMapper mediaAssetMapper;
     private final FileStorageService fileStorageService;
     private final JdbcTemplate jdbcTemplate;
@@ -120,6 +128,10 @@ public class MediaService {
         for (String[] column : columns) {
             String table = column[0];
             String col = column[1];
+            // 历史快照表与不含媒体地址的表不参与判定
+            if (NON_CONTENT_TABLES.contains(table.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
             // 跳过媒体表自身的地址列，否则会永远判定为“被引用”
             if ("media_asset".equalsIgnoreCase(table) && "url".equalsIgnoreCase(col)) {
                 continue;

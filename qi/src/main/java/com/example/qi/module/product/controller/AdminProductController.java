@@ -46,12 +46,12 @@ public class AdminProductController {
     }
 
     @PostMapping
-    public Result<Long> save(@RequestBody ProductSaveRequest request) {
+    public Result<Long> save(@Valid @RequestBody ProductSaveRequest request) {
         return Result.ok(productService.save(request));
     }
 
     @PutMapping("/{id}")
-    public Result<Long> update(@PathVariable Long id, @RequestBody ProductSaveRequest request) {
+    public Result<Long> update(@PathVariable Long id, @Valid @RequestBody ProductSaveRequest request) {
         request.setId(id);
         return Result.ok(productService.save(request));
     }

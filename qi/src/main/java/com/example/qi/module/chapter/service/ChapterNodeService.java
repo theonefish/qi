@@ -191,6 +191,13 @@ public class ChapterNodeService {
             if ("BRANCH".equals(anchor.getNodeType())) {
                 throw new BusinessException("分支节点后面不能再分叉，请选择普通节点作为分叉位置");
             }
+            // 选项指回分叉位置会形成「分叉位置 → 分支节点 → 分叉位置」的环，
+            // 此前只能等发布校验才拦下，这里提前拒绝
+            for (BranchCreateRequest.ChoiceItem c : choices) {
+                if (c.getTargetNodeId().equals(anchor.getId())) {
+                    throw new BusinessException("选项不能指回分叉位置节点，请选择其它目标节点");
+                }
+            }
         }
 
         ChapterNode merge = null;

@@ -36,6 +36,9 @@ public class LocalStorageServiceImpl implements FileStorageService {
     /** 视频上限（20MB 对演示 mp4 偏小，单独放宽） */
     private static final long MAX_VIDEO_BYTES = 100L * 1024 * 1024;
 
+    /** 魔数嗅探只需文件头前 12 字节（webp / wav 判断到第 11 字节） */
+    private static final int MAGIC_HEAD_BYTES = 12;
+
     private static final String URL_PREFIX = "/files/";
 
     @Value("${file.storage-dir}")
@@ -58,19 +61,23 @@ public class LocalStorageServiceImpl implements FileStorageService {
             throw new BusinessException("文件超出大小上限（该类型最多 "
                     + (maxBytes / 1024 / 1024) + "MB）");
         }
-        byte[] bytes;
-        try {
-            bytes = file.getBytes();
+        // 只读文件头做魔数校验，其余内容流式落盘：
+        // 此前 getBytes() 把整个文件读进堆，100MB 视频并发上传时内存成倍增长
+        byte[] head;
+        try (var in = file.getInputStream()) {
+            head = in.readNBytes(MAGIC_HEAD_BYTES);
         } catch (IOException e) {
             throw new BusinessException("文件读取失败，请重试");
         }
-        verifyMagicBytes(ext, bytes);
+        verifyMagicBytes(ext, head);
         String relative = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy/MM"))
                 + "/" + UUID.randomUUID().toString().replace("-", "") + "." + ext;
         try {
             Path target = Paths.get(storageDir, relative);
             Files.createDirectories(target.getParent());
-            Files.write(target, bytes);
+            try (var in = file.getInputStream(); var out = Files.newOutputStream(target)) {
+                in.transferTo(out);
+            }
         } catch (IOException e) {
             log.error("文件保存失败：{}", original, e);
             throw new BusinessException("文件保存失败，请稍后重试");

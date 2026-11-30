@@ -10,6 +10,7 @@ import com.example.qi.module.product.mapper.ProductCategoryMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -51,7 +52,12 @@ public class AdminProductCategoryController {
         ProductCategory category = new ProductCategory();
         category.setName(name);
         category.setSortOrder(normalizeSortOrder(request.sortOrder()));
-        categoryMapper.insert(category);
+        try {
+            categoryMapper.insert(category);
+        } catch (DuplicateKeyException e) {
+            // 逻辑删除的类别仍占用唯一索引，selectCount 查不到，这里兜底成可读提示
+            throw new BusinessException("类别名称已存在（含已删除的类别）");
+        }
         return Result.ok(category.getId());
     }
 
@@ -63,7 +69,11 @@ public class AdminProductCategoryController {
         ensureNameAvailable(name, id);
         category.setName(name);
         category.setSortOrder(normalizeSortOrder(request.sortOrder()));
-        categoryMapper.updateById(category);
+        try {
+            categoryMapper.updateById(category);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException("类别名称已存在（含已删除的类别）");
+        }
         return Result.ok();
     }
 

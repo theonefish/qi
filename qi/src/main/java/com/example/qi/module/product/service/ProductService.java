@@ -154,7 +154,21 @@ public class ProductService {
         }
         requireProduct(request.getId());
         product.setId(request.getId());
-        productMapper.updateById(product);
+        // 显式 set 全部可编辑字段：MyBatis-Plus 的 updateById 默认跳过 null，
+        // 会导致清空图片组（joinImages 返回 null）等操作不生效，旧值继续在小程序展示
+        productMapper.update(null, Wrappers.<CulturalProduct>lambdaUpdate()
+                .eq(CulturalProduct::getId, request.getId())
+                .set(CulturalProduct::getCategoryId, product.getCategoryId())
+                .set(CulturalProduct::getName, product.getName())
+                .set(CulturalProduct::getBrief, product.getBrief())
+                .set(CulturalProduct::getDescription, product.getDescription())
+                .set(CulturalProduct::getMainImageUrl, product.getMainImageUrl())
+                .set(CulturalProduct::getImages, product.getImages())
+                .set(CulturalProduct::getDisplayPrice, product.getDisplayPrice())
+                .set(CulturalProduct::getPurchaseUrl, product.getPurchaseUrl())
+                .set(CulturalProduct::getContact, product.getContact())
+                .set(CulturalProduct::getImageAuthNote, product.getImageAuthNote())
+                .set(CulturalProduct::getSortOrder, product.getSortOrder()));
         return product.getId();
     }
 

@@ -6,6 +6,7 @@ import com.example.qi.module.page.entity.PageConfig;
 import com.example.qi.module.page.mapper.PageConfigMapper;
 import com.example.qi.module.publish.entity.PublishRecord;
 import com.example.qi.module.publish.service.PublishRecordService;
+import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -43,7 +44,8 @@ public class PageConfigService {
     public record PublishBody(String modifySummary) {
     }
 
-    public record RollbackBody(Integer targetVersion, String modifySummary) {
+    public record RollbackBody(Integer targetVersion,
+                               @NotBlank(message = "修改内容说明不能为空") String modifySummary) {
     }
 
     /** 后台配置页清单：已知页面全部返回，未初始化的页面给空草稿占位 */
@@ -103,12 +105,14 @@ public class PageConfigService {
     /** 回滚：把目标版本的线上配置写回草稿并作为新版本发布（7.15：回滚也是一次发布） */
     public PublishRecord rollback(String pageCode, Integer targetVersion, String modifySummary) {
         requireSupported(pageCode);
+        // 先校验说明再拼接：否则 null 会被拼成「回滚到 v2：null」，绕过 publish 的必填检查
+        if (!StringUtils.hasText(modifySummary)) {
+            throw new BusinessException("修改内容说明不能为空（7.14）");
+        }
         if (targetVersion == null || targetVersion < 1) {
             throw new BusinessException("请指定要回滚到的版本号");
         }
-        PublishRecord target = publishRecordService.listByObject("page_config",
-                getOrCreate(pageCode, SUPPORTED_PAGES.get(pageCode)).getId()).stream()
-                .filter(r -> "page".equals(r.getRecordType()) && pageCode.equals(r.getPageCode()))
+        PublishRecord target = publishRecordService.listPageVersions(pageCode).stream()
                 .filter(r -> Integer.valueOf(targetVersion).equals(r.getVersion()))
                 .filter(r -> r.getPublishStatus() != null && r.getPublishStatus() == 1)
                 .findFirst()
@@ -128,10 +132,7 @@ public class PageConfigService {
     /** 版本记录：该页面的发布历史（仅查看 + 回滚入口） */
     public List<PublishRecord> versions(String pageCode) {
         requireSupported(pageCode);
-        return publishRecordService.listByObject("page_config",
-                getOrCreate(pageCode, SUPPORTED_PAGES.get(pageCode)).getId()).stream()
-                .filter(r -> "page".equals(r.getRecordType()) && pageCode.equals(r.getPageCode()))
-                .toList();
+        return publishRecordService.listPageVersions(pageCode);
     }
 
     /** 小程序端：仅返回已发布配置；从未发布过返回 null（前端走静态默认兜底） */

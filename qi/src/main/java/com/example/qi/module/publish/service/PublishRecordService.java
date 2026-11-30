@@ -94,4 +94,16 @@ public class PublishRecordService {
                 .eq(PublishRecord::getObjectId, objectId)
                 .orderByDesc(PublishRecord::getVersion));
     }
+
+    /**
+     * 页面配置的发布历史（版本记录与回滚入口）。
+     * 页面发布写入的是 recordType=page、pageCode=页面编码，与内容对象（recordType=content）不同，
+     * 所以不能复用 listByObject，否则查不到任何记录。
+     */
+    public List<PublishRecord> listPageVersions(String pageCode) {
+        return publishRecordMapper.selectList(Wrappers.<PublishRecord>lambdaQuery()
+                .eq(PublishRecord::getRecordType, "page")
+                .eq(PublishRecord::getPageCode, pageCode)
+                .orderByDesc(PublishRecord::getVersion));
+    }
 }

@@ -69,14 +69,16 @@ public class RelationService {
             if (!seen.add(relation.getTargetType() + "#" + relation.getTargetId())) {
                 continue;
             }
+            // 上限判断放在插入之前：恰好 MAX_RELATIONS 条时合法，再多一条才拒绝
+            if (saved >= MAX_RELATIONS) {
+                throw new BusinessException("关联数量超出上限（最多 " + MAX_RELATIONS + " 条）");
+            }
             relation.setId(null);
             relation.setSourceType(sourceType);
             relation.setSourceId(sourceId);
             relation.setSortOrder(saved);
             contentRelationMapper.insert(relation);
-            if (++saved >= MAX_RELATIONS) {
-                throw new BusinessException("关联数量超出上限（最多 " + MAX_RELATIONS + " 条）");
-            }
+            saved++;
         }
     }
 

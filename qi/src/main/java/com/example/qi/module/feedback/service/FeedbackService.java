@@ -28,6 +28,11 @@ public class FeedbackService {
     }
 
     public Long submit(String anonymousId, String contact, String content) {
+        // 服务层再校验一次：DTO 注解只在控制器入口生效，这里与 visitor.checkAnonymous 口径保持一致
+        if (anonymousId == null || anonymousId.isBlank()
+                || anonymousId.length() > 64 || !anonymousId.matches("[0-9a-zA-Z_-]+")) {
+            throw new BusinessException("匿名标识格式不正确");
+        }
         String text = content == null ? "" : content.trim();
         if (text.length() < 10 || text.length() > 1000) {
             throw new BusinessException("反馈内容需在 10-1000 字之间");

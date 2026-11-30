@@ -5,6 +5,7 @@ import com.example.qi.module.auth.dto.ChangePasswordRequest;
 import com.example.qi.module.auth.dto.LoginRequest;
 import com.example.qi.module.auth.dto.LoginResponse;
 import com.example.qi.module.auth.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,10 +22,15 @@ public class AdminAuthController {
 
     private final AuthService authService;
 
-    /** 登录（SaTokenConfig 中排除拦截） */
+    /**
+     * 登录（SaTokenConfig 中排除拦截）。
+     * 传入来源地址仅用于失败计数，按「账号 + 地址」组合锁定，避免恶意锁定他人账号；
+     * 这里只取 TCP 对端地址、不解析可伪造的 X-Forwarded-For。
+     */
     @PostMapping("/login")
-    public Result<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-        return Result.ok(authService.login(request));
+    public Result<LoginResponse> login(@Valid @RequestBody LoginRequest request,
+                                       HttpServletRequest httpRequest) {
+        return Result.ok(authService.login(request, httpRequest.getRemoteAddr()));
     }
 
     @PostMapping("/logout")
